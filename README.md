@@ -129,7 +129,7 @@ The instructions' example frames come from these five clips, so no test clip is 
 
 ## Timing and verification
 
-Normal-speed browser measurements of the earlier three-question version took a mean of **30.85 s per trial** on a 15.97 s clip, about 15 s beyond playback for answering and annotating. Allowing about 2 s more for the scene-writing question, a test trial on the study's 12.19 s mean clip takes about 29 s, and 16 trials about 7.8 minutes. The five practices (61 s of video plus answers and feedback) take about 4 minutes, and consent and eight instruction pages about 1.5 minutes. **The estimate is about 13 minutes against the advertised 12.** These are scripted estimates, not human timing. Check the soft launch's `rt` fields before raising places. If sessions run long, lower the counts and rebuild the sets, or raise the advertised time and pay together.
+Normal-speed browser measurements of the earlier three-question version took a mean of **30.85 s per trial** on a 15.97 s clip, about 15 s beyond playback for answering and annotating. Allowing about 2 s more for the scene-writing question, a test trial on the study's 12.19 s mean clip takes about 29 s, and 16 trials about 7.8 minutes. The five practices (61 s of video plus answers and feedback) take about 4 minutes, and consent and eight instruction pages about 1.5 minutes. **The estimate is about 13 minutes against the advertised 12.** These are scripted estimates, not human timing, and the study launches to all 100 participants without a pilot. Time a full human run in the end-to-end preview (step 4 of the launch checklist). If it runs long, lower the counts and rebuild the sets, or raise the advertised time and pay together, before publishing.
 
 `node --test` exercises the grouped and ungrouped set builder, the study pool builder, the prediction-free manifest contract, the committed study files, set assignment by group index, ID hash and random, the consent text and order, the timeline's definitions, example frames and practice feedback, deploy initialization, the desktop gate, frame sizing and letterbox geometry. `tests/browser-flow.js` defines `runVideoRatingBrowserTests()` for Chrome on a page loading the experiment scripts. It uses real playback, seeking, forms, keyboard and pointer events. It covers consent (both boxes required, decline records nothing), Space and D timestamps, the four questions (scene writing gets no boxes or rating), the annotation frame rules, boxes, undo, normalized coordinates and media errors.
 
@@ -158,14 +158,12 @@ Already done: the study bucket is created and filled, the practice answers are c
 1. Merge this change to `main`.
 2. On deploy.expfactory.org, run **Update experiments** so deploy picks up `video_rating_pilot`.
 3. Create a battery with `video_rating_pilot`. Leave the battery's consent and instructions fields blank; consent is inside the survey.
-4. Clone the battery and preview it end to end: consent, instructions, practices, a few test clips, completion and data upload.
-5. Create a study collection with **number of groups 100**, reward **160** (cents), estimated time **12** minutes and total places **10** for the soft launch. Push it to Prolific as a draft.
+4. Clone the battery and preview it end to end: consent, instructions, practices, all 16 test clips at a human pace (for timing), completion and data upload.
+5. Create a study collection with **number of groups 100**, reward **160** (cents), estimated time **12** minutes and total places **100**. Push it to Prolific as a draft.
 6. On Prolific, while the study is a draft, open it to the public with filters **located in the US, ages 18 to 50, fluent English, desktop only**, and put the $0.80 completion bonus in the study description.
 7. Publish.
-8. Check the first 10 sessions: session length (`rt` fields against 12 minutes; see Timing), that data arrives with consent fields, and that there are no media errors.
-9. Raise places to **100**.
-10. Pay the $0.80 completion bonus through Prolific's bulk bonus.
-11. Download results from the battery details page.
+8. Pay the $0.80 completion bonus through Prolific's bulk bonus.
+9. Download results from the battery details page.
 
 A Prolific study made by hand cannot point at the battery: the serve page resolves the Prolific study ID against a study that a collection created. Use the collection.
 
