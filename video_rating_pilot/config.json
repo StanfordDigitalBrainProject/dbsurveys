@@ -13,15 +13,16 @@
       "pool.js",
       "helpers.js",
       "plugin-video-rating.js",
+      "consent.js",
       "experiment.js"
     ],
     "exp_id": "video_rating_pilot",
     "contributors": [
       "Stanford Digital Brain Project"
     ],
-    "time": 10,
+    "time": 12,
     "reference": "https://github.com/StanfordDigitalBrainProject/dbsurveys",
-    "notes": "Manifest-driven video-rating preview: Space/D playback timestamps for noticing captions and for distracting content, and caption/text/logo annotation. CC BY excerpts and synthetic practices; replace consent and pool before recruitment.",
+    "notes": "Overlay validation study: Space/D playback timestamps, yes/no for captions, other added text, logos or watermarks and writing in the scene, with boxes and 1-5 distraction ratings. Prediction-free study manifest served from a separate media address; five real practice clips with feedback. Consent: Stanford IRB protocol 79011.",
     "publish": "True"
   }
 ]

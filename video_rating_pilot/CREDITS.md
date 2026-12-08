@@ -28,3 +28,5 @@ Excerpts retain the source audio and video content. Landscape clips above 720p w
 ## Practice videos
 
 `media/caption.mp4` and `media/no-caption.mp4` are original synthetic FFmpeg test-pattern animations created for StanfordDigitalBrainProject/dbsurveys, dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They are retained because frame inspection of the real candidates did not establish a clearly captioned practice example. They are not dataset clips or pipeline predictions.
+
+`media/example-fixture.jpg` is a still frame of the original CC0 test animation `media/caption.mp4`, used only as the fixture's instruction example image ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)).

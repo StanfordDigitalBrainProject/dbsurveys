@@ -1,10 +1,14 @@
 var jsPsychVideoRating = (function (jspsych) {
   'use strict';
+  // Annotated categories: boxes and a distraction rating for each Yes.
   var categories = [
-    {id:'captions', label:'Captions or subtitles', description:'Text added to represent speech or narration, including translations.'},
-    {id:'other_text', label:'Other floating text', description:'Added titles, labels or other text. Exclude writing physically in the scene.'},
-    {id:'logos', label:'Logos or watermarks', description:'Added branding, channel marks or watermarks.'}
+    {id:'captions', label:'Captions or subtitles', description:'Added text that writes out or translates speech or sounds. Not titles or labels.'},
+    {id:'other_text', label:'Other added text', description:'Any other text added in editing: titles, title cards, name labels.'},
+    {id:'logos', label:'Logos or watermarks', description:'Added branding: a channel name or @handle, a logo, a watermark.'}
   ];
+  // Asked after the annotated categories, with no boxes or rating.
+  var sceneQuestion = {id:'scene_text', label:'Writing in the scene', description:'Is there readable writing in the scene itself, such as on signs, clothing or products?'};
+  var questions = categories.concat([sceneQuestion]);
   // Playback keys: presses are timestamped while the clip plays and never pause it.
   var pressKeys = {
     Space:{name:'notice', label:'Space', meaning:'captions or subtitles'},
@@ -27,7 +31,7 @@ var jsPsychVideoRating = (function (jspsych) {
         }).join('') + '</p>' +
         '<p class="status" role="status" aria-live="polite" tabindex="-1" hidden></p>' +
          '<button class="play">Play video</button></div><div class="question-panel">' +
-        '<form class="presence" hidden><h3>What appeared anywhere in this video?</h3>' + categories.map(function (c) {
+        '<form class="presence" hidden><h3>What appeared anywhere in this video?</h3>' + questions.map(function (c) {
           return '<fieldset><legend>' + c.label + '</legend><p class="hint">' + c.description + '</p>' +
             '<label><input type="radio" name="' + c.id + '" value="yes" required> Yes</label> ' +
             '<label><input type="radio" name="' + c.id + '" value="no" required> No</label></fieldset>';
@@ -90,7 +94,7 @@ var jsPsychVideoRating = (function (jspsych) {
       video.addEventListener('ended', function () {
         if(phase!=='watch') return;
         playedThrough=true; phase='presence'; presenceStarted=performance.now(); q('.key-reminder').hidden=true;
-        q('.presence').hidden=false; status('Answer Yes or No for each overlay category.'); q('.status').focus();
+        q('.presence').hidden=false; status('Answer Yes or No for each question.'); q('.status').focus();
       });
       function sizePicture() {
         if (!video.videoWidth || !video.videoHeight) return;
@@ -139,7 +143,8 @@ var jsPsychVideoRating = (function (jspsych) {
       }
       q('.presence').onsubmit=function (event) {
         event.preventDefault(); if(phase!=='presence' || !q('.presence').reportValidity()) return;
-        categories.forEach(function (c) {presence[c.id]=q('input[name="'+c.id+'"]:checked').value==='yes'; ratings[c.id]=null;});
+        questions.forEach(function (c) {presence[c.id]=q('input[name="'+c.id+'"]:checked').value==='yes';});
+        categories.forEach(function (c) {ratings[c.id]=null;});
         presenceRT=performance.now()-presenceStarted; q('.presence').hidden=true;
         annotationStarted=categories.some(function(c){return presence[c.id];}) ? performance.now() : null;
         if(presence.captions) frameSource=presses.notice.times.length ? 'first_notice' : 'clip_start';
@@ -180,7 +185,7 @@ var jsPsychVideoRating = (function (jspsych) {
       };
       q('.skip').onclick=function(){
         frameSource=null;
-        categories.forEach(function(c){presence[c.id]=null; ratings[c.id]=null;}); boxes=[]; finish();
+        questions.forEach(function(c){presence[c.id]=null;}); categories.forEach(function(c){ratings[c.id]=null;}); boxes=[]; finish();
       };
       q('.retry').onclick=function(){
         phase='ready'; mediaError=null; playedThrough=false; playbackStarted=null; presenceStarted=null;

@@ -1,128 +1,174 @@
 # dbsurveys
 
-`video_rating_pilot` is a jsPsych 7 survey for expfactory-deploy. While each clip plays, two keys timestamp moments without pausing or slowing the video:
+`video_rating_pilot` is a jsPsych 7 survey for expfactory-deploy. It runs the **overlay validation study**. Participants watch real dataset clips and report what was added on top of the picture. Their answers score how accurate the Digital Brain Project's automated labels are, against two sources:
 
-- **Space:** the participant notices captions or subtitles, meaning text showing speech or sounds. Other added text and logos have no key; participants mark them after the clip. The first press is the primary caption notice time for comparison with the caption classifier.
+1. the classification pipeline `qwen3_vl_text_origins_compact_v1`;
+2. the two fields stored on the dataset website, "On-screen text" and "Overlaid text or logos".
+
+Each participant gives consent, reads definitions with real example frames, does five real practice clips with feedback, then rates 16 test clips. While each clip plays, two keys timestamp moments without pausing or slowing the video:
+
+- **Space:** the participant notices captions or subtitles. The first press is the primary caption notice time.
 - **D:** something is distracting or inappropriate.
 
-Presses may repeat. Each one briefly highlights its label in a one-line key reminder under the video, which never covers the picture, and the status line confirms it. Presses before playback starts and held-key auto-repeats are ignored. The reminder is hidden once the clip ends. An instruction page explains both keys before the practices. Both practices ask for Space only when a caption appears, not for the timecode; the second also asks for one D press to try the key. Practice feedback reports how many Space presses were recorded and the first press time, and the same for D after the second practice, without scoring them; it says when an example has no captions so Space was not needed. The survey centers on captions, so its answers can be compared with the automated caption and logo classifier. After the entire clip plays, each trial asks only about **on-screen additions**: report presence, draw boxes and rate distraction separately for each category:
+Presses may repeat. Each one briefly highlights its label in a one-line key reminder under the video, and the status line confirms it. Presses before playback starts and held-key auto-repeats are ignored. After the entire clip plays, the participant answers four yes/no questions:
 
-- **Captions or subtitles:** text representing speech, narration or translation.
-- **Other floating text:** added titles, labels and other words.
-- **Logos or watermarks:** added branding or channel marks.
+| Question | Definition shown | Boxes and rating |
+|---|---|---|
+| Captions or subtitles | Added text that writes out or translates speech or sounds. Titles and name labels are not captions. | yes |
+| Other added text | Any other text added in editing: titles, title cards, name labels, explanatory text. | yes |
+| Logos or watermarks | Branding added on top: a graphic logo or emblem, a channel name or @handle written as text, a stock-footage watermark. | yes |
+| Writing in the scene | "Is there readable writing in the scene itself, such as on signs, clothing or products?" | no |
 
-Writing and branding physically in the filmed scene are excluded. When the participant pressed Space, the captions drawing opens on the frame of their first Space press; captions without a Space press and every other category open at the clip start. The slider can select any other frame. Presence is separate from distraction: a participant may answer Yes and rate an addition **1 — Not at all** distracting. Each present category requires at least one box and one overall rating, from 1 to **5 — Extremely**. Participants can draw multiple boxes on different frames. Undo removes the last box; Clear removes the current category's boxes. Previously saved categories remain in the trial data.
-
-**Research preview:** replace the IRB consent placeholder before recruitment. The committed pool contains only the existing 20 CC BY excerpts from 17 source videos and two original CC0 practice animations. Classifier labels for the real excerpts remain unknown. This preview cannot establish caption balance; no human inspection has been substituted for classifier predictions. Dataset hosting, classifier execution, Prolific setup and compensation changes are outside this repository's implementation.
+Writing and logos physically in the filmed scene never count as added. Participants are told to ignore arrows, circles and similar drawn marks. These definitions match what the pipeline was asked to detect. For each Yes to one of the first three, the participant draws at least one box and gives one overall distraction rating, from **1 — Not at all** to **5 — Extremely**. Presence is separate from distraction: an addition can be present and rated 1. The captions drawing opens on the frame of the first Space press when there was one; every other category opens at the clip start. Undo removes the last box; Clear removes the current category's boxes.
 
 ## Files and deployment
 
 ```
 video_rating_pilot/
-  config.json              # expfactory run assets, estimated time: 10 minutes
-  stimuli.js               # manifest/list paths and script-relative asset base
-  pool.json                # preview media manifest, predictions and provenance
-  lists.json               # eight fixed participant lists
-  pool.js                  # shared manifest/list validation and PID assignment
+  config.json              # expfactory run assets, estimated time: 12 minutes
+  stimuli.js               # selects the study manifest; script-relative asset base
+  consent.js               # Stanford IRB protocol 79011 consent text, verbatim
+  study/pool.json          # served study manifest: clip IDs, sources, durations; no labels
+  study/lists.json         # 100 fixed sets of 16 test clips
+  study/practice.json      # the five confirmed practice clips, answers, feedback, example frames
+  pool.json, lists.json    # CC BY test fixture manifest and its eight lists
+  pool.js                  # manifest/list validation and set assignment
   helpers.js               # box geometry, frame sizing, escaping and desktop eligibility
-  plugin-video-rating.js   # playback keys and overlay annotation
-  experiment.js            # loading, instructions, practices and submission
+  plugin-video-rating.js   # playback keys, the four questions, box annotation
+  experiment.js            # loading, consent, instructions, practices, submission
   style.css
-  CREDITS.md               # existing CC BY attribution audit
-  media/*.mp4              # existing CC BY excerpts and CC0 animations
-scripts/build-lists.js      # seeded list generation; no dependencies
+  CREDITS.md               # CC BY and CC0 attribution for the fixture media
+  media/                   # fixture only: CC BY excerpts, CC0 animations, CC0 example frame
+scripts/build-study-pool.js # study manifest + private group file and label key
+scripts/build-lists.js      # seeded set generation with per-group counts; no dependencies
 tests/video_rating_pilot.test.js # Node behavioral tests
 tests/browser-flow.js      # browser interaction/data assertions
 ```
 
-The deploy template loads the jsPsych assets in `config.json`, constructs its instance, calls `video_rating_pilot_init()` and runs `video_rating_pilot_experiment`. The first trial loads and validates both JSON files, then appends the selected timeline using jsPsych's timeline API. Loading failures offer Retry. Files resolve relative to `stimuli.js`, including on battery pages. Keep the JSON files alongside the experiment assets and ensure the deployment serves them.
+The deploy template loads the jsPsych assets in `config.json`, constructs its instance, calls `video_rating_pilot_init()` and runs `video_rating_pilot_experiment`. The first trial checks the window, loads and validates the manifest and set files named in `stimuli.js`, then appends the timeline. Loading failures offer Retry. Files resolve relative to `stimuli.js`, including on battery pages.
 
-Desktop/laptop use with a keyboard is required: the first trial blocks windows smaller than **1000 × 520 CSS pixels** and devices without a fine pointer. That minimum is the measured height of the tallest screen (annotation, 510 px) at the smallest video frame, on a page rendered like the deploy template. The message reports the current window size and asks participants to maximize the window or zoom out with Ctrl or Cmd and minus, then click Retry. Recruit desktop users with a mouse or trackpad; drawing uses pointer events.
+Desktop or laptop use with a keyboard is required. The first trial blocks windows smaller than **1000 × 520 CSS pixels** and devices without a fine pointer, reports the current window size, and asks participants to maximize the window or zoom out, then click Retry. Drawing uses pointer events.
 
-The first trial chooses one **16:9 video frame** from the browser viewport and uses it for every clip in the session; resizing the window later does not change it. `videoRatingPilot.frameWidth()` takes the largest multiple of 16 pixels that leaves 520 px of width for margins and questions and 220 px of height for the heading, status and buttons, between **480 × 270** and **656 × 369**. Common laptop viewports of 1366 × 640, 1280 × 690 and 1280 × 590, and a 1920 × 970 desktop viewport, all get 656 × 369; 1000 × 520 gets 480 × 270. The chosen size is recorded as `video_frame_width` and `video_frame_height`. Other aspect ratios are letterboxed with `object-fit: contain`; the drawing surface covers only the actual video picture. Normalized coordinates exclude the bars. The video sits beside the current question screen. Overlay presence and each present category's annotation use successive screens so the video and active questions fit without scrolling. Presence answers sit beside each category description, and distraction is a horizontal 1–5 scale, to keep those screens short. Credits are paginated in groups of three. No response screen requires an internal scroll area.
+The first trial chooses one **16:9 video frame** from the viewport and keeps it for the whole session. `videoRatingPilot.frameWidth()` takes the largest multiple of 16 pixels that leaves 520 px of width for margins and questions and 220 px of height for the heading, status and buttons, between **480 × 270** and **656 × 369**. The chosen size is recorded as `video_frame_width` and `video_frame_height`. Other aspect ratios are letterboxed; the drawing surface covers only the picture, and normalized coordinates exclude the bars. No response screen scrolls. The consent text is the one exception: it scrolls inside its own box, and the confirmations and buttons stay visible below it.
 
-**Deployment migration:** the experiment was renamed from `caption_check` to `video_rating_pilot` (display name **Video Rating Pilot**). A deployment registered under the old ID must be re-added under the new ID; update any battery experiment selection as well. The folder, config `exp_id`, and deploy globals must agree. This repository does not perform that migration or deploy the change.
+After each test trial, `window.dataSync()` is called when provided. The normal deploy completion flow submits the final dataset and handles study completion. This experiment does not initialize another jsPsych instance, redirect participants or call Prolific APIs.
 
-After each test trial, `window.dataSync()` is called when provided. The normal deploy completion flow submits the final dataset and handles study completion. This experiment does not initialize another jsPsych instance, redirect participants or call Prolific APIs. Test actual upload/completion with the configured battery before recruitment. This change does not deploy the survey.
+**Deployment migration:** the experiment was renamed from `caption_check` to `video_rating_pilot` (display name **Video Rating Pilot**). The folder, config `exp_id` and deploy globals must agree.
 
-## Replacing the pool
+### Consent
 
-Change `video_rating_pilot/pool.json`, rebuild `lists.json`, and publish those two files together. Alternatively change their paths in `stimuli.js`. A manifest is JSON with this contract:
+The first screen shows the Stanford IRB protocol 79011 online consent text word for word (`consent.js`). The page only adds paragraph breaks and bold section labels. The study cannot start until the participant ticks both "I confirm that I am between 18 and 50 years of age" and "I have read this form and I agree to participate in this research". "I do not agree" replaces the page with a message and never finishes the trial, so no data is recorded or synced. The survey itself states no pay; the consent text and the Prolific study description carry it.
+
+## Study manifest and media hosting
+
+`stimuli.js` points deploys at `study/pool.json` and `study/lists.json`. The manifest's `base_url` is the **one media address**: every clip and example frame path in it is relative to that address.
 
 ```json
 {
-  "pool_id": "classifier-batch-v2",
-  "base_url": "https://public-media.example/clips/",
-  "practice_ids": ["practice-caption", "practice-no-caption"],
+  "pool_id": "overlay-validation-v1",
+  "base_url": "https://storage.googleapis.com/dbp-survey-media-b50153f8/",
+  "practice_status": "confirmed by the study owner on 2026-12-08: ...",
+  "practice_ids": ["CzgwZ7wTDAk_part_00000000", "..."],
+  "example_frames": [{"id": "captions", "image_url": "frames/example-1.jpg", "caption": "..."}],
   "clips": [
-    {
-      "clip_id": "catalog-clip-id",
-      "source_id": "source-video-id",
-      "channel_id": "channel-id",
-      "duration": 12.5,
-      "video_url": "catalog-clip-id.mp4",
-      "predicted_labels": {
-        "captions": true,
-        "other_text": false,
-        "logos": null
-      },
-      "license": "optional provenance",
-      "attribution": "optional credit"
-    }
+    {"clip_id": "...", "source_id": "...", "channel_id": "...", "duration": 12.0, "video_url": "clips/<clip_id>.mp4"}
   ]
 }
 ```
 
-The abbreviated example omits the two required practice records. Retain the preview's two practice records and `practice_ids` when importing a dataset pool. Each practice record must specify all three boolean `expected_presence` values. Every clip not listed in `practice_ids` is a main clip. When using an external base URL, set the two practice records' `video_url` values to public absolute URLs for the synthetic media, or host copies with the external pool. `duration` is in seconds; `source_id` identifies the original full video, not the excerpt. `channel_id` must be stable across its videos. Clip IDs must be unique.
+**The manifest is prediction-free.** `validatePool` accepts only these clip fields: `clip_id`, `source_id`, `channel_id`, `duration`, `video_url`, plus optional `license`, `attribution`, `source_title`, `channel` and `source_url`. Only practice clips may add `expected_presence` and `feedback`, and they must give both for all four questions. Any other clip field, such as `predicted_labels`, a group or a stored website field, is rejected. Served file names are clip IDs, which reveal no label or group. Example frame `id`s are `captions`, `other_text`, `logos`, `logos_text` and `scene_text`; the logos page shows the last two logo frames side by side. A host ending in `.invalid` is rejected with a message to set the address, so a placeholder can never ship.
 
-`predicted_labels` is optional. Each category accepts true, false, null or omission. Unknown never means absent. Preserve the classifier's exact clip IDs and predictions so responses can be joined to its batch later. A classifier CSV must be converted into this JSON structure, using its channel/source IDs and durations and mapping predictions explicitly to the three category names; this survey does not run the classifier. The incoming dataset pool can be prepared independently of this survey.
+`base_url` resolves relative to the manifest URL, and each media path resolves against it. Relative paths and public HTTP(S) URLs are accepted. Credentials, query strings (including signed URLs), fragments and other schemes are rejected. Media must be browser-playable H.264/AAC MP4 served with byte-range support, because annotation seeks frames; cross-origin media must allow GET and HEAD from the deploy origin. A media failure offers Retry or Continue without rating and stays unknown in the data.
 
-`base_url` resolves relative to the manifest URL; each clip's `video_url` resolves against that base. Relative paths and public HTTP(S) absolute URLs are accepted. Credentials, query strings (including signed URLs), fragments and non-HTTP schemes are rejected for both the base and media URLs. Serve direct browser-playable H.264/AAC MP4 files with byte-range support for frame seeking. Cross-origin manifests require CORS; external media must permit browser playback. A media failure offers Retry or Continue without rating and remains unknown in the data.
+The study bucket is `gs://dbp-survey-media-b50153f8` (project `hs-dbp-stimulus-browser`, us-west1, standard class, uniform bucket-level access). It holds only this study's 313 clips under `clips/` and five example frames under `frames/`. Anyone may read a file by its exact name (`allUsers` has `roles/storage.legacyObjectReader`), but listing the bucket is refused. CORS allows GET and HEAD from any origin and exposes `Content-Range`, `Accept-Ranges`, `Content-Length` and `Content-Type`. The clips are H.264 High/yuv420p with AAC audio, re-encoded with `+faststart` from the exact files the pipeline labeled (their SHA-256 matched the pipeline's record). The website's own copies are AV1, which some browsers cannot play.
 
-**Do not commit dataset media unless it is CC BY licensed.** Any dataset license may be used for separately hosted research clips, with hosting planned as a storage bucket using unlisted, public playback links. The labeled dataset pool is not ready and is not included here. This change adds no downloaded media or credentialed URLs. The existing real clips retain source audio and attribution in [CREDITS.md](video_rating_pilot/CREDITS.md). The audit recorded CC BY on 2026-10-28 without a version; confirm licensing before recruitment. Credits are shown before final submission and escaped as text.
+**Do not commit dataset media.** Only CC BY or CC0 media may be in this repository. The committed fixture under `media/` contains 20 CC BY excerpts, two CC0 animations and one CC0 frame, credited in [CREDITS.md](video_rating_pilot/CREDITS.md). The fixture keeps its own manifest (`pool.json`) and lists, and the tests use it.
 
-## Building and assigning lists
+## Building the study pool and sets
 
-From the repository root, with Node installed:
+Groups come from the pipeline's labels and are kept out of the repository:
+
+| Group | Definition | Clips | Per set | Average uses per clip in 100 sets |
+|---|---|---|---|---|
+| A | Pipeline flags captions | 19 | 2 | 10.5 |
+| B | Pipeline flags a logo, watermark or other added text, no captions | 109 | 5 | 4.6 |
+| C | Pipeline flags nothing added | 150 | 7 | 4.7 |
+| D | Website "Overlaid text or logos" = yes, source not in the pipeline pool | 30 | 2 | 6.7 |
+
+The five practice clips come out of groups A to C (one from A, three from B, one from C). The 17 clips the pipeline failed on are excluded. Group D was drawn with seed `overlay-validation-group-d-v1` from the 2026-10-12 local index copy: flagged clips of 10 to 15 s, one clip per source, sources not in the pipeline pool, and playable on the website. Within each group, use counts differ by at most one (A 10 to 11, B and C 4 to 5, D 6 to 7).
 
 ```sh
-node scripts/build-lists.js video_rating_pilot/pool.json video_rating_pilot/lists.json \
-  --seed pilot-v1
+node scripts/build-study-pool.js --pipeline pool.csv --extra group-d.csv --website website-fields.csv \
+  --practice video_rating_pilot/study/practice.json --pool-id overlay-validation-v1 \
+  --base-url https://storage.googleapis.com/dbp-survey-media-b50153f8/ \
+  --manifest video_rating_pilot/study/pool.json --groups PRIVATE/groups.csv --key PRIVATE/label-key.csv
+node scripts/build-lists.js video_rating_pilot/study/pool.json video_rating_pilot/study/lists.json \
+  --groups PRIVATE/groups.csv --group-counts A=2,B=5,C=7,D=2 --list-count 100 --seed overlay-v1
 node --test
 ```
 
-`--main-count` defaults to **16 main clips** per list, the starting count for a 10-minute session; pass a different value once a pilot sets the final count. `--seed` defaults to `pilot-v1`, and `--list-count` defaults to eight. Given the same input order, seed and options, output is identical. The builder fails if there are too few distinct sources, rather than silently shrinking the study. Runtime validation also rejects missing clips, duplicate sources, stale pool IDs, incorrect lengths and practice clips in lists. Change `pool_id` when replacing the media/prediction pool and rebuild the lists.
+`build-study-pool.js` reads the pipeline CSV (only `processing_status=complete` rows), the group D clips (`clip_id,source_id,channel_id,duration`) and the website fields for every clip (`clip_id,on_screen_text_present,added_text_or_watermark_present`). It writes three files. The manifest carries no labels. The group file has `clip_id,group`. The **label key** has each clip's group, the pipeline's eight labels and method, and the two website fields. The website stores only Yes, so `false` there means "no or never checked". Keep the group file and the label key private (they live in `firstmate/data/dbsurveys-pipeline-validation/`), and join the key to responses by `clip_id` at analysis time.
 
-Within each list, each original source appears once. The builder stratifies on the caption prediction first: `captioned` (`captions: true`), `not_captioned` (`captions: false`) and `unknown` (null or omitted). It fills each list evenly from the strata the pool contains, so a clip predicted `captions: false` counts as not captioned even when its other labels are missing. Within each caption stratum, it spreads the `other_text` and `logos` predictions (true, false or unknown), then spreads channels and prefers sources/clips used less often by earlier lists. The bundle's `strata` field lists the caption strata found. Constraints are best efforts when the pool is skewed: inspect generated lists for the actual mix before recruiting. Only the two practice trials receive feedback; practice outcomes are recorded without rejecting or terminating participants.
+`build-lists.js` takes per-group counts with `--groups` and `--group-counts`. Without them, it treats every main clip as one group of `--main-count` clips, which is how the fixture's eight lists are built. Each set fills its group slots in turn, picking the least-used clip in that group with a distinct source, then the channel least seen in the set, then a seeded random tie-break. It then shuffles the set's order. The same inputs and seed give identical output. The builder fails rather than shrinking a set when a group lacks distinct sources. Runtime validation also rejects missing clips, repeated sources, stale pool IDs, wrong lengths and practice clips in sets. The bundle records only clip IDs. A determined reader who counts how often each clip appears across all 100 public sets could tell that caption-flagged clips appear about twice as often; nobody sees that during a session.
 
-`PROLIFIC_PID` determines the list by a stable FNV-1a hash modulo the number of lists. Deploy's legacy `PROLIFIC_ID` is used when `PROLIFIC_PID` is absent. Without either, previews choose a random list once at loading. The ID, selected list and assignment mode are recorded. Keep the list bundle unchanged during a study so returning participants retain their assignment. The limited preview has only 17 original sources, so overlap between its 16-clip lists is unavoidable. A larger pool enables more variation between participants.
+### Assigning sets
+
+Experiment Factory deploy passes `window.efVars`. For Prolific participants in a study collection, it includes `group_index`, assigned in turn. When `group_index` is a non-negative integer, the set is `group_index % 100`, so consecutive participants get different sets (`assignment_mode` `deploy_group_index`). Otherwise the set is chosen by a stable FNV-1a hash of `PROLIFIC_PID` (or legacy `PROLIFIC_ID`) modulo the set count (`participant_hash`). With neither, a preview chooses a random set (`preview_random`). `PROLIFIC_PID`, `STUDY_ID` and `SESSION_ID` are read from the URL when present and recorded as null otherwise. Keep `lists.json` unchanged during a study.
+
+### Practice
+
+Five real clips, confirmed by the study owner on 2026-12-08, replace the synthetic animations. Each is followed by feedback that shows the participant's answer, the correct answer and the reason for each of the four questions, and reports Space presses (and D after the second practice). Practice outcomes are recorded and never exclude a participant.
+
+1. `CzgwZ7wTDAk_part_00000000`: clear captions.
+2. `aGdvY4AKiPU_part_00000005`: a graphic logo in a corner.
+3. `-Jj5MTtfJfQ_part_00000007`: a channel name as a text watermark ("SCI"), plus writing on bottles in the scene.
+4. `e3q2p6El5NA_part_00000001`: added ingredient labels (other added text).
+5. `cuDw4iX8wYw_part_00000001`: the trap. Nothing is added, but a mustard tin and signs carry writing in the scene.
+
+The instructions' example frames come from these five clips, so no test clip is shown beforehand. To swap a practice clip, edit `study/practice.json` (clip ID, answers, feedback, example frame time), upload its clip and frame, and rebuild the pool and sets.
 
 ## Timing and verification
 
-Each trial records total browser time, playback start latency and separate response times for overlay presence and annotation. **A short human pilot on the actual classifier pool sets the final count for a 10-minute session.** The builder and committed preview start at **16 main clips**, plus two practice clips with feedback. `config.json` advertises 10 minutes. Use the timing fields to revise `--main-count`, rebuild lists, and update the advertised duration if a pilot shows a different session length.
+Normal-speed browser measurements of the earlier three-question version took a mean of **30.85 s per trial** on a 15.97 s clip, about 15 s beyond playback for answering and annotating. Allowing about 2 s more for the scene-writing question, a test trial on the study's 12.19 s mean clip takes about 29 s, and 16 trials about 7.8 minutes. The five practices (61 s of video plus answers and feedback) take about 4 minutes, and consent and eight instruction pages about 1.5 minutes. **The estimate is about 13 minutes against the advertised 12.** These are scripted estimates, not human timing. Check the soft launch's `rt` fields before raising places. If sessions run long, lower the counts and rebuild the sets, or raise the advertised time and pay together.
 
-Normal-speed browser measurements on a 15.97-second real clip, with two Space presses and one D press during playback, took **20.23 s, 28.12 s and 44.19 s** for zero, one and three annotated categories. Pacing allowed four seconds for presence and eight per annotation; presses happen during playback and add no trial time. These are measured browser-flow times under explicit scripted pacing, not human timing or evidence of participant comprehension. The mean is **30.85 seconds per trial** on that clip, or about **27.8 seconds** after replacing playback with the preview pool's 12.89-second mean. Sixteen main trials therefore budget about 444 seconds, leaving about two and a half minutes of the advertised 10 minutes for the four instruction pages (one explains the keys), two short practices, feedback and credits, so expect a session of about 10 minutes. The count is even so two caption strata (captioned and not captioned) split 8 and 8 in every list. Eighteen trials would take about 500 seconds, leaving under two minutes for that overhead, and need at least 18 distinct sources, more than the preview's 17. A pool that also has an `unknown` caption stratum cannot split 16 evenly three ways; pass a multiple of three, such as `--main-count 15`, to keep three strata balanced. Clips with many additions or participants needing more time can exceed this budget; reduce the count after the human pilot if needed.
+`node --test` exercises the grouped and ungrouped set builder, the study pool builder, the prediction-free manifest contract, the committed study files, set assignment by group index, ID hash and random, the consent text and order, the timeline's definitions, example frames and practice feedback, deploy initialization, the desktop gate, frame sizing and letterbox geometry. `tests/browser-flow.js` defines `runVideoRatingBrowserTests()` for Chrome on a page loading the experiment scripts. It uses real playback, seeking, forms, keyboard and pointer events. It covers consent (both boxes required, decline records nothing), Space and D timestamps, the four questions (scene writing gets no boxes or rating), the annotation frame rules, boxes, undo, normalized coordinates and media errors.
 
-`node --test` exercises list building, manifest validation, participant assignment, deploy initialization, the desktop gate, session frame sizing and letterbox geometry. `tests/browser-flow.js` defines `runVideoRatingBrowserTests()` for Chrome on a page loading the experiment scripts. It uses real playback/seeking, forms, keyboard and pointer-event dispatch to verify Space and D timestamps (ignored before playback and on held-key repeats, ordered, never pausing the video, acknowledged visibly), the captions drawing opening on the first Space press while other categories open at the clip start, the response order (presence first, with no feelings or suitability questions or fields), saved per-trial answers, multiple boxes, undo, normalized coordinates, and media-error handling. Synthetic pointer dispatch temporarily replaces pointer capture; native dragging is checked separately.
+Local verification on 2026-12-08 passed 18 Node tests and 43 browser assertions. The bootstrap page had no doctype, as on deploy (`document.compatMode` `BackCompat`), and loaded the deploy server's jsPsych 7.3.1 assets. Complete runs at viewports of 1000 × 520, 1366 × 640, 1280 × 690, 1280 × 590 and 1920 × 970 played every clip from the study bucket. Each run went through consent, all instruction pages, five full practices with feedback and the first test clip in full, and skipped to the end of the other 15. Every screen was checked for page and wrapper scrolling, and none scrolled. Annotation seeks succeeded on bucket media, there were no media errors, `dataSync` was called 16 times, and the data held the consent fields and no predictions. One run with `window.efVars.group_index` set to 41 received set 42 (`deploy_group_index`). Plain `curl` without credentials got 206 with `Content-Range` and CORS headers for a byte-range request, and an anonymous bucket listing was refused (403). Proof stays outside this repository.
 
-Local verification passed 12 Node tests and 36 browser assertions. Trusted Space and D presses sent through Chrome DevTools were recorded with focus on the page body, without activating a button or scrolling. The expfactory-deploy page has no doctype, so browsers render it in quirks mode, which gives every `<form>` a 1em bottom margin unless the stylesheet resets it; `style.css` sets the experiment's form margins to zero. Layout checks used a bootstrap page without a doctype (`document.compatMode` is `BackCompat`) that loads the deploy server's jsPsych 7.3.1 assets in the template's order. Without the reset, the annotation screen at 1000 × 520 needed 527 px and scrolled; with it, the screen needs 510 px. Complete jsPsych runs at viewports of 1000 × 520, 1366 × 640, 1280 × 690, 1280 × 590 and 1920 × 970 checked for page or wrapper scrolling throughout, pressing Space and D during every clip. The key reminder fits on one line beside the smallest frame; the status line stays hidden until Play so the pre-playback screen fits at 1000 × 520. Each run played the two practices and the first main clip in full and finished the other main trials without playback to reach the credits. Screenshots covered the instruction pages, the key reminder and press acknowledgement, playback, overlay presence, practice and main annotation, feedback, credits and the end page. No screen scrolled, and each session kept one frame size. Boxes dragged at known fractions of the picture were saved with those normalized coordinates on landscape practices and on 360 × 640 portrait clips, where the drawing surface matched the letterboxed picture and excluded the side bars. Windows of 999 × 700 and 1280 × 519 were blocked, and Retry after enlarging the window continued. Each run called `dataSync` after all 16 main trials. These runs accelerated playback; the timing benchmark used normal speed. Proof and screenshots remain outside this repository. The actual deployment upload/completion still needs testing in the approved study setup.
-
-For local browser verification, serve a scratch bootstrap page with jsPsych 7 and the three plugins listed in `config.json`, load the experiment scripts in config order, then use the same initialization sequence as deploy. Omit the doctype, as the deploy template does, so layout checks run in the same quirks mode as production. Use a range-capable local server for MP4 seeking. Keep the bootstrap, browser evidence and output data outside the repository. A basic static server that ignores Range headers can play videos but fail annotation seeks. Verify final data upload and completion on the actual deployment before recruiting.
+For local browser verification, serve a bootstrap page without a doctype that loads jsPsych 7 and the three plugins in `config.json`, loads the experiment scripts in config order, then initializes as deploy does. Use a range-capable local server.
 
 ## Recorded data
 
-All rows carry `pool_id`, `list_id`, `list_seed`, `assignment_mode`, `main_count`, `actual_sample_size`, `video_frame_width`, `video_frame_height` (the session's frame in CSS pixels) and the URL identifiers `PROLIFIC_PID`, `STUDY_ID`, `SESSION_ID` (null when absent). Each `video_rating` trial includes:
+All rows carry `pool_id`, `list_id`, `list_seed`, `assignment_mode`, `group_index`, `main_count`, `actual_sample_size`, `video_frame_width`, `video_frame_height`, `consent_given`, `consent_time` (ISO 8601) and `PROLIFIC_PID`, `STUDY_ID`, `SESSION_ID` (null when absent). The `consent` row adds `consent_age_18_to_50`, `consent_agreed`, `consent_protocol` (`IRB-79011`) and `rt`. Each `video_rating` trial includes:
 
-- `exp_stage` (`practice` or `test`), `clip_id`, `source_id`, `channel_id`, `manifest_duration`, `predicted_labels`, `license`, `attribution` and `expected_presence` (null for main clips).
-- `presence`: category keys `captions`, `other_text`, `logos`, each true/false; all null when media fails and the participant skips.
-- `distraction`: the same keys with ratings 1–5 for present categories and null for absent categories or missing media. Each is the category's overall rating, shared by its boxes.
-- `boxes`: an array of `{x, y, width, height, video_time, category, rating}`. Coordinates are fractions of the video picture (excluding letterbox bars), top-left origin, within [0,1]; `video_time` is the actual paused timestamp in seconds. Multiple boxes per category and frame are allowed. An empty array is expected for all-negative answers or media failure.
-- `notice_times` and `distracting_times`: every Space and D press during playback, as the video's `currentTime` in seconds, in press order. `notice_times[0]` is the primary caption notice time. `notice_rts_ms` and `distracting_rts_ms` give each press's elapsed milliseconds since playback started, index-aligned with the times. No press is an empty list, never a No answer; presses before media failure are kept.
-- `annotation_frame_source`: where the captions drawing opened: `first_notice` on the first Space press, `clip_start` when no Space press was recorded, null when captions were not answered present. Other categories always open at the clip start.
+- `exp_stage` (`practice` or `test`), `clip_id`, `source_id`, `channel_id`, `manifest_duration`, `list_position` (1 to 16 for test clips, null for practice), `license`, `attribution`, and `expected_presence` (null for test clips). No prediction or label is recorded; join the private label key by `clip_id`.
+- `presence`: `captions`, `other_text`, `logos`, `scene_text`, each true or false; all null when media fails and the participant skips.
+- `distraction`: `captions`, `other_text`, `logos` with ratings 1 to 5 for present categories, null otherwise. Writing in the scene has no rating.
+- `boxes`: an array of `{x, y, width, height, video_time, category, rating}`. Coordinates are fractions of the video picture (excluding letterbox bars), top-left origin; `video_time` is the paused timestamp in seconds. An empty array is expected when nothing was annotated or media failed.
+- `notice_times` and `distracting_times`: every Space and D press during playback as the video's `currentTime` in seconds, in press order; `notice_rts_ms` and `distracting_rts_ms` give each press's milliseconds since playback started. No press is an empty list, not a No answer.
+- `annotation_frame_source`: `first_notice`, `clip_start`, or null when captions were not answered present.
 - `rt`, `playback_start_rt_ms`, `presence_rt_ms`, `annotation_rt_ms` in milliseconds; `video_duration` in seconds, intrinsic `video_width`, `video_height`, `played_through`, and `media_error` (null on success).
 
-Synthetic practices also record `practice_correct` (true/false, null on media failure). Main predictions never score participant answers. The Space notice fields return from the earlier caption check with the same names and captions-only meaning; `annotation_frame_source` also returns, but `clip_start` replaces the earlier `manual_selection` value. Single-rectangle fields remain replaced by category-specific annotation; analyses must use the Video Rating Pilot schema. Keep participant records out of this public repository.
+Practice trials also record `practice_correct` (all four answers right) and `practice_question_correct` (per question), both null on media failure. Keep participant records out of this public repository.
+
+## Launch checklist
+
+Already done: the study bucket is created and filled, the practice answers are confirmed and the consent text is in place. Stanford IRB protocol **79011** requires **US participants only, ages 18 to 50, fluent English**, and its approval **expires 2026-12-18**, so data collection must finish before then. Pay is **$1.60 base plus a $0.80 completion bonus ($2.40 total, $12/hour for 12 minutes)**, with the bonus stated in the Prolific study description. In order:
+
+1. Merge this change to `main`.
+2. On deploy.expfactory.org, run **Update experiments** so deploy picks up `video_rating_pilot`.
+3. Create a battery with `video_rating_pilot`. Leave the battery's consent and instructions fields blank; consent is inside the survey.
+4. Clone the battery and preview it end to end: consent, instructions, practices, a few test clips, completion and data upload.
+5. Create a study collection with **number of groups 100**, reward **160** (cents), estimated time **12** minutes and total places **10** for the soft launch. Push it to Prolific as a draft.
+6. On Prolific, while the study is a draft, open it to the public with filters **located in the US, ages 18 to 50, fluent English, desktop only**, and put the $0.80 completion bonus in the study description.
+7. Publish.
+8. Check the first 10 sessions: session length (`rt` fields against 12 minutes; see Timing), that data arrives with consent fields, and that there are no media errors.
+9. Raise places to **100**.
+10. Pay the $0.80 completion bonus through Prolific's bulk bonus.
+11. Download results from the battery details page.
+
+A Prolific study made by hand cannot point at the battery: the serve page resolves the Prolific study ID against a study that a collection created. Use the collection.
 
 ## Synthetic media provenance
 
-`media/caption.mp4` and `media/no-caption.mp4` are existing original four-second, silent FFmpeg test-pattern animations (640×360, 24 fps, H.264/YUV420p, fast-start). The captioned example adds “The colors are moving.” after one second. Both contain a technical timecode, counted as other floating text; neither has a logo. They are dedicated to [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). No classifier prediction is invented for them; practice expectations are recorded separately.
+`media/caption.mp4` and `media/no-caption.mp4` are original four-second, silent FFmpeg test-pattern animations (640×360, 24 fps, H.264/YUV420p, fast-start) used only by the fixture and the browser tests. The captioned one adds “The colors are moving.” after one second. Both contain a technical timecode, which counts as other added text; neither has a logo. They and `media/example-fixture.jpg`, a frame of the captioned one, are dedicated to [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
