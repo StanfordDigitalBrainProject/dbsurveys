@@ -57,7 +57,7 @@ function videoRatingPilotTimeline(pool, bundle, params) {
     '<p>Use a computer with a keyboard and a mouse or trackpad, and keep this browser window at its current size.</p></section>'
   ]});
   var practicePrompts=['Practice: press Space as soon as captions appear. You will get feedback after each practice.',
-    'Practice: press Space only for captions, and press D once to try it. Nothing in this example is distracting.'];
+    'Practice: press Space only for captions, and press D once to try it.'];
   function trial(clip,stage,index){var node={
     type:jsPsychVideoRating, heading:stage==='practice'?'Practice '+(index+1)+' of '+practice.length:'Video '+(index+1)+' of '+selected.length,
     video_url:videoRatingPool.mediaURL(clip.video_url,base),

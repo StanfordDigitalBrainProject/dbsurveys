@@ -28,8 +28,6 @@
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
       throw new Error('Use public HTTP(S) media URLs without credentials, query strings or fragments.');
     }
-    // The reserved .invalid domain marks an address that has not been set yet.
-    if (/\.invalid$/.test(url.hostname)) throw new Error('Set base_url to the survey media address before use: ' + url.href);
     return url.href;
   }
   function validatePool(pool, manifestURL) {

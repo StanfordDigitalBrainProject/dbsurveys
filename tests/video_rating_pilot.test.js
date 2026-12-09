@@ -115,13 +115,12 @@ test('manifest rejects labels, missing fields, duplicate clips, incomplete pract
     p=>firstMain(p).expected_presence=firstPractice(p).expected_presence,
     p=>p.clips[0].video_url='https://u:p@example.org/v.mp4',
     p=>p.clips[0].video_url='https://example.org/v.mp4?token=secret',
-    p=>p.base_url='file:///tmp/',p=>p.base_url='https://survey-media.invalid/',
+    p=>p.base_url='file:///tmp/',
     p=>p.practice_ids=['missing'],p=>p.practice_ids=[],p=>p.practice_ids=[p.practice_ids[0],p.practice_ids[0]],
     p=>delete firstPractice(p).expected_presence.scene_text,p=>delete firstPractice(p).feedback.logos,
     p=>delete p.example_frames,p=>p.example_frames[0].image_url='https://u:p@example.org/f.jpg']) {
     const pool=clone(preview);mutate(pool);assert.throws(()=>api.validatePool(pool,'https://example.org/pool.json'));
   }
-  assert.throws(()=>api.mediaURL('v.mp4','https://survey-media.invalid/'),/Set base_url/);
   assert.equal(api.mediaURL('v.mp4','https://cdn.example/clips/'),'https://cdn.example/clips/v.mp4');
 });
 
@@ -129,7 +128,6 @@ test('committed study files are prediction-free, carry one media address and giv
   api.validatePool(study,'https://example.org/study/pool.json');
   api.validateLists(study,studyLists);
   assert.match(study.base_url,/^https:\/\/storage\.googleapis\.com\/[a-z0-9-]+\/$/,'one absolute media address');
-  assert.throws(()=>api.validatePool({...clone(study),base_url:'https://survey-media.invalid/'},'https://example.org/study/pool.json'),/Set base_url/);
   assert.equal(studyLists.lists.length,100);assert.equal(studyLists.main_count,16);
   assert.equal(study.practice_ids.length,5);
   const text=JSON.stringify(study)+JSON.stringify(studyLists);
@@ -294,7 +292,26 @@ test('consent comes first, renders the protocol 79011 text word for word, and th
   const config=JSON.parse(fs.readFileSync(path.join(dir,'config.json')))[0];
   assert.ok(config.run.indexOf('consent.js')>=0 && config.run.indexOf('consent.js')<config.run.indexOf('experiment.js'));
   assert.equal(config.time,12);
-  assert.ok(!/\$\d|\bpa(y|id)\b|bonus|compensat/i.test(fs.readFileSync(path.join(dir,'experiment.js'),'utf8').replace(/videoRatingPilotConsentText/g,'')),'the survey itself states no pay');
+});
+
+test('no participant-visible page outside the consent text mentions pay', () => {
+  const {context,added}=runtime('?PROLIFIC_PID=person');
+  const timeline=Array.from(context.videoRatingPilotTimeline(study,studyLists,new URLSearchParams('?PROLIFIC_PID=person')));
+  const shown=[];
+  for (const lastTrial of [{media_error:null,practice_correct:false,presence:{captions:true},notice_times:[1],distracting_times:[2]},
+    {media_error:null,practice_correct:true,presence:{},notice_times:[],distracting_times:[]},
+    {media_error:'media_error_4',presence:{},notice_times:[],distracting_times:[]}]) {
+    added.lastTrial=lastTrial;
+    for (const node of timeline.slice(1)) {
+      shown.push(...(node.pages||[]),...(node.choices||[]),node.prompt||'',node.heading||'');
+      shown.push(typeof node.stimulus==='function'?node.stimulus():node.stimulus||'');
+    }
+  }
+  const text=shown.join(' ');
+  for (const page of ['Video Rating Pilot','While each video plays','Practice feedback','Playback failed','Practice complete','Thank you']) assert.ok(text.includes(page),page);
+  const pay=/\$\s*\d|\bpa(y|id)\b|bonus|compensat/i;
+  assert.ok(pay.test('You will be paid $2.40 for this study.'),'the check rejects a stated amount');
+  assert.doesNotMatch(text,pay,'the survey itself states no pay');
 });
 
 test('the CC BY fixture keeps credits pages for attributed clips', () => {
