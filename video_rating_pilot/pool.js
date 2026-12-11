@@ -1,7 +1,14 @@
 /* Shared manifest/list contract for the browser and the seeded list builder. */
 (function (root) {
   'use strict';
+  // Categories annotated with boxes and a distraction rating.
   var categories = ['captions', 'other_text', 'logos'];
+  // Every yes/no question asked after a clip; scene_text has no boxes or rating.
+  var questions = categories.concat(['scene_text']);
+  // The served manifest is prediction-free: clips may carry only these fields.
+  var clipFields = ['clip_id', 'source_id', 'channel_id', 'duration', 'video_url', 'license', 'attribution',
+    'source_title', 'channel', 'source_url', 'expected_presence', 'feedback'];
+  var practiceOnly = ['expected_presence', 'feedback'];
   function hash(value) {
     var h = 2166136261;
     for (var i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 16777619);
@@ -27,26 +34,36 @@
     if (!pool || !pool.pool_id || !pool.base_url || !Array.isArray(pool.clips)) throw new Error('Invalid pool manifest.');
     var base = mediaURL(pool.base_url, manifestURL);
     var ids = new Set();
+    var practice = Array.isArray(pool.practice_ids) ? pool.practice_ids : [];
     pool.clips.forEach(function (clip) {
       ['clip_id', 'source_id', 'channel_id', 'video_url'].forEach(function (key) {
         if (typeof clip[key] !== 'string' || !clip[key].trim()) throw new Error('Missing ' + key);
+      });
+      Object.keys(clip).forEach(function (key) {
+        if (clipFields.indexOf(key) < 0) throw new Error('Unexpected clip field ' + key + ' (the served manifest must not carry labels): ' + clip.clip_id);
+        if (practiceOnly.indexOf(key) >= 0 && practice.indexOf(clip.clip_id) < 0) throw new Error(key + ' is only allowed on practice clips: ' + clip.clip_id);
       });
       if (ids.has(clip.clip_id)) throw new Error('Duplicate clip id: ' + clip.clip_id);
       ids.add(clip.clip_id);
       if (!Number.isFinite(clip.duration) || clip.duration <= 0) throw new Error('Invalid duration: ' + clip.clip_id);
       mediaURL(clip.video_url, base);
-      categories.forEach(function (category) {
-        var label = (clip.predicted_labels || {})[category];
-        if (![true, false, null, undefined].includes(label)) throw new Error('Invalid predicted label: ' + category);
-      });
     });
-    if (!Array.isArray(pool.practice_ids) || pool.practice_ids.length !== 2 ||
-        pool.practice_ids.some(function (id) {
-          var clip = pool.clips.find(function (c) { return c.clip_id === id; });
-          return !clip || !categories.every(function (k) { return typeof (clip.expected_presence || {})[k] === 'boolean'; });
-        })) {
-      throw new Error('Provide two practice_ids referencing clips with expected_presence for every category.');
+    if (!practice.length || new Set(practice).size !== practice.length || practice.some(function (id) {
+      var clip = pool.clips.find(function (c) { return c.clip_id === id; });
+      return !clip || !questions.every(function (k) {
+        return typeof (clip.expected_presence || {})[k] === 'boolean' &&
+          typeof (clip.feedback || {})[k] === 'string' && clip.feedback[k].trim();
+      });
+    })) {
+      throw new Error('Provide practice_ids referencing clips with expected_presence and feedback for every question.');
     }
+    if (!Array.isArray(pool.example_frames) || !pool.example_frames.length) throw new Error('Provide example_frames for the instructions.');
+    pool.example_frames.forEach(function (frame) {
+      ['id', 'image_url', 'caption'].forEach(function (key) {
+        if (typeof frame[key] !== 'string' || !frame[key].trim()) throw new Error('Example frame missing ' + key);
+      });
+      mediaURL(frame.image_url, base);
+    });
     return pool;
   }
   function mainClips(pool) {
@@ -72,7 +89,18 @@
   function chooseList(bundle, pid, rng) {
     return bundle.lists[pid ? hash(pid) % bundle.lists.length : Math.floor((rng || Math.random)() * bundle.lists.length)];
   }
-  var api = { categories: categories, hash: hash, random: random, mediaURL: mediaURL,
+  /* Deploy's study collections number participants in turn (group_index), so
+     sets are filled evenly; otherwise hash the Prolific ID, else pick at random. */
+  function groupIndex(value) {
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) value = Number(value);
+    return Number.isInteger(value) && value >= 0 ? value : null;
+  }
+  function assignList(bundle, options) {
+    var index = groupIndex((options || {}).groupIndex), pid = (options || {}).pid;
+    if (index !== null) return {list: bundle.lists[index % bundle.lists.length], mode: 'deploy_group_index', group_index: index};
+    return {list: chooseList(bundle, pid, (options || {}).rng), mode: pid ? 'participant_hash' : 'preview_random', group_index: null};
+  }
+  var api = { categories: categories, assignList: assignList, questions: questions, hash: hash, random: random, mediaURL: mediaURL,
     validatePool: validatePool, mainClips: mainClips, validateLists: validateLists, chooseList: chooseList };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.videoRatingPool = api;

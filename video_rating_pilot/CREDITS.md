@@ -1,6 +1,6 @@
 # Video Rating Pilot credits
 
-The main-trial videos are excerpts of the source videos listed below. Each source was labeled Creative Commons (CC BY) on YouTube in the 2026-10-28 license audit. Source titles and channel names are reproduced for attribution. The audit did not record the license version; it should be confirmed before recruiting participants. See [YouTube Creative Commons licensing](https://support.google.com/youtube/answer/2797468) and [CC BY](https://creativecommons.org/licenses/by/).
+These credits cover the committed test fixture (`pool.json`, `media/`), not the study clips served from the study bucket. The fixture's main-trial videos are excerpts of the source videos listed below. Each source was labeled Creative Commons (CC BY) on YouTube in the 2026-10-28 license audit. Source titles and channel names are reproduced for attribution. The audit did not record the license version; it should be confirmed before recruiting participants. See [YouTube Creative Commons licensing](https://support.google.com/youtube/answer/2797468) and [CC BY](https://creativecommons.org/licenses/by/).
 
 Excerpts retain the source audio and video content. Landscape clips above 720p were downscaled to at most 1280×720 and encoded as H.264; other video and all audio streams were copied. MP4 metadata was moved to the front for streaming. No speech captions were added or removed. Clip IDs identify the original preprocessing segments; part numbers are segment identifiers, not timestamps.
 
@@ -27,4 +27,6 @@ Excerpts retain the source audio and video content. Landscape clips above 720p w
 
 ## Practice videos
 
-`media/caption.mp4` and `media/no-caption.mp4` are original synthetic FFmpeg test-pattern animations created for StanfordDigitalBrainProject/dbsurveys, dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They are retained because frame inspection of the real candidates did not establish a clearly captioned practice example. They are not dataset clips or pipeline predictions.
+`media/caption.mp4` and `media/no-caption.mp4` are original synthetic FFmpeg test-pattern animations created for StanfordDigitalBrainProject/dbsurveys, dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They are the fixture's practice videos and are used by the browser tests; the study itself uses the real practice clips in `study/practice.json`. They are not dataset clips or pipeline predictions.
+
+`media/example-fixture.jpg` is a still frame of the original CC0 test animation `media/caption.mp4`, used only as the fixture's instruction example image ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)).

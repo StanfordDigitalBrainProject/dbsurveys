@@ -7,76 +7,80 @@ const vm = require('node:vm');
 const {spawnSync} = require('node:child_process');
 const os = require('node:os');
 const api = require('../video_rating_pilot/pool.js');
-const {buildLists} = require('../scripts/build-lists.js');
+const {buildLists, readGroups, parseGroupCounts} = require('../scripts/build-lists.js');
+const {buildStudyPool, parseCSV, pipelineGroup} = require('../scripts/build-study-pool.js');
 const dir = path.join(__dirname, '..', 'video_rating_pilot');
 const preview = JSON.parse(fs.readFileSync(path.join(dir, 'pool.json')));
 const fixed = JSON.parse(fs.readFileSync(path.join(dir, 'lists.json')));
 const clone = value => structuredClone(value);
-function poolWith(id, count, labels) {
+const studyDir = path.join(dir, 'study');
+const study = JSON.parse(fs.readFileSync(path.join(studyDir, 'pool.json')));
+const studyLists = JSON.parse(fs.readFileSync(path.join(studyDir, 'lists.json')));
+function poolWith(id, count) {
   const pool = clone(preview);
   pool.pool_id = id;
   pool.clips = pool.clips.filter(c => pool.practice_ids.includes(c.clip_id));
   for (let i = 0; i < count; i++) {
-    const clip = {clip_id:'clip-'+i,source_id:'source-'+i,channel_id:'channel-'+i%12,video_url:'clip-'+i+'.mp4',duration:12};
-    const predicted = labels(i);
-    if (predicted !== undefined) clip.predicted_labels = predicted;
-    pool.clips.push(clip);
+    pool.clips.push({clip_id:'clip-'+i,source_id:'source-'+i,channel_id:'channel-'+i%12,video_url:'clip-'+i+'.mp4',duration:12});
   }
   return pool;
 }
-const largePool = () => poolWith('balanced-fixture',120,i => ({captions:i%2===0,
-  other_text:Math.floor(i/2)%3===0,logos:Math.floor(i/2)%3===1}));
-const captionState = c => (c.predicted_labels || {}).captions;
+// The design's mix: 2 of A, 5 of B, 7 of C, 2 of D from groups of 19, 109, 150 and 30.
+const sizes = {A:19, B:109, C:150, D:30}, mix = {A:2, B:5, C:7, D:2};
+function groupedPool() {
+  const pool = poolWith('grouped-fixture', Object.values(sizes).reduce((a, b) => a + b, 0));
+  const groups = new Map();
+  let i = 0;
+  for (const [g, n] of Object.entries(sizes)) for (let k = 0; k < n; k++) groups.set('clip-' + i++, g);
+  return {pool, groups};
+}
 
-test('seeded lists balance caption predictions, spread other labels, use distinct sources and spread channels', () => {
-  const pool = largePool();
-  const defaults = buildLists(pool);
-  assert.equal(defaults.main_count,16);
-  const lookup = new Map(pool.clips.map(c => [c.clip_id,c]));
-  for (const list of defaults.lists) {
-    const captioned = list.clip_ids.filter(id => lookup.get(id).predicted_labels.captions).length;
-    assert.equal(captioned,8,'the default count splits evenly between captioned and not captioned');
-  }
-  const bundle = buildLists(pool,{seed:'proof',listCount:4,mainCount:24});
-  assert.deepEqual(bundle.strata,['captioned','not_captioned']);
-  assert.deepEqual(bundle,buildLists(pool,{seed:'proof',listCount:4,mainCount:24}));
-  assert.notDeepEqual(bundle,buildLists(pool,{seed:'other',listCount:4,mainCount:24}));
-  const byId = new Map(pool.clips.map(c => [c.clip_id,c]));
+test('lists give every participant the fixed group mix and use clips evenly within each group', () => {
+  const {pool, groups} = groupedPool();
+  const bundle = buildLists(pool, {seed:'proof', listCount:100, groups, groupCounts:mix});
+  assert.equal(bundle.main_count, 16);
+  assert.equal(bundle.lists.length, 100);
+  assert.ok(!('strata' in bundle) && !JSON.stringify(bundle).includes('"A"'), 'the bundle does not record groups');
+  const uses = new Map();
   for (const list of bundle.lists) {
-    const mains = list.clip_ids.map(id => byId.get(id));
-    assert.equal(mains.length,24);
-    assert.equal(new Set(mains.map(c => c.source_id)).size,24);
-    assert.ok(mains.every(c => !pool.practice_ids.includes(c.clip_id)));
-    for (const captions of [true,false]) {
-      const stratum = mains.filter(c => c.predicted_labels.captions === captions);
-      assert.equal(stratum.length,12);
-      assert.equal(stratum.filter(c => c.predicted_labels.other_text).length,4);
-      assert.equal(stratum.filter(c => c.predicted_labels.logos).length,4);
-      assert.equal(stratum.filter(c => !c.predicted_labels.other_text && !c.predicted_labels.logos).length,4);
-    }
-    const channels = new Map();
-    for (const c of mains) channels.set(c.channel_id,(channels.get(c.channel_id)||0)+1);
-    assert.equal(channels.size,12);
-    assert.ok(Math.max(...channels.values())<=2);
+    const tally = {};
+    for (const id of list.clip_ids) { tally[groups.get(id)] = (tally[groups.get(id)] || 0) + 1; uses.set(id, (uses.get(id) || 0) + 1); }
+    assert.deepEqual(tally, mix);
+    const byId = new Map(pool.clips.map(c => [c.clip_id, c]));
+    assert.equal(new Set(list.clip_ids.map(id => byId.get(id).source_id)).size, 16);
   }
-  const ids = bundle.lists.flatMap(l => l.clip_ids);
-  assert.equal(new Set(ids).size,96,'prefer previously unused sources across lists');
+  for (const [g, n] of Object.entries(sizes)) {
+    const counts = [...groups].filter(([, x]) => x === g).map(([id]) => uses.get(id) || 0);
+    assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, `group ${g} uses ${Math.min(...counts)}-${Math.max(...counts)}`);
+    assert.equal(counts.reduce((a, b) => a + b, 0), 100 * mix[g]);
+  }
+  assert.deepEqual(bundle, buildLists(pool, {seed:'proof', listCount:100, groups, groupCounts:mix}));
+  assert.notDeepEqual(bundle, buildLists(pool, {seed:'other', listCount:100, groups, groupCounts:mix}));
+  const order = bundle.lists.map(l => l.clip_ids.map(id => groups.get(id)).join(''));
+  assert.ok(new Set(order).size > 50, 'clip order within a set is shuffled, not grouped');
 });
 
-test('caption-only predictions balance captioned, not captioned and unknown clips', () => {
-  const pool = poolWith('caption-only-fixture',90,i => i<15 ? {captions:true} : i<30 ? {captions:false} :
-    i%2 ? {captions:null} : undefined);
-  const bundle = buildLists(pool,{mainCount:12});
-  assert.equal(bundle.main_count,12);
-  assert.deepEqual(bundle.strata,['captioned','not_captioned','unknown']);
-  const byId = new Map(pool.clips.map(c => [c.clip_id,c]));
+test('grouped builds fail loudly on unknown, missing or undersized groups', () => {
+  const {pool, groups} = groupedPool();
+  const missing = new Map(groups); missing.delete('clip-0');
+  assert.throws(() => buildLists(pool, {groups:missing, groupCounts:mix}), /no group/);
+  const stray = new Map(groups); stray.set('practice-caption', 'A');
+  assert.throws(() => buildLists(pool, {groups:stray, groupCounts:mix}), /not a main clip/);
+  assert.throws(() => buildLists(pool, {groups, groupCounts:{A:2, B:5, C:7}}), /no count/);
+  assert.throws(() => buildLists(pool, {groups, groupCounts:{...mix, D:31}}), /group D/);
+  assert.deepEqual(parseGroupCounts('A=2,B=5,C=7,D=2'), mix);
+  assert.deepEqual([...readGroups('clip_id,group\nx,A\ny,B\n')], [['x','A'],['y','B']]);
+});
+
+test('ungrouped lists use distinct sources and spread clips across lists', () => {
+  const pool = poolWith('ungrouped', 120);
+  const bundle = buildLists(pool, {seed:'proof', listCount:4, mainCount:24});
+  const byId = new Map(pool.clips.map(c => [c.clip_id, c]));
   for (const list of bundle.lists) {
-    const mains = list.clip_ids.map(id => byId.get(id));
-    for (const state of [true,false,undefined]) {
-      const n = mains.filter(c => (captionState(c) ?? undefined) === state).length;
-      assert.ok(n === 4,`caption ${state}: ${n} of 12`);
-    }
+    assert.equal(new Set(list.clip_ids.map(id => byId.get(id).source_id)).size, 24);
+    assert.ok(list.clip_ids.every(id => !pool.practice_ids.includes(id)));
   }
+  assert.equal(new Set(bundle.lists.flatMap(l => l.clip_ids)).size, 96, 'prefer clips other lists have not used');
 });
 
 test('preview is reproducible, one source per list, and cannot silently shrink a full study', () => {
@@ -88,9 +92,10 @@ test('preview is reproducible, one source per list, and cannot silently shrink a
     assert.equal(mains.length,16);
     assert.ok(mains.every(c=>!preview.practice_ids.includes(c.clip_id)));
     assert.equal(new Set(mains.map(c=>c.source_id)).size,16);
-    assert.ok(mains.every(c=>c.license==='CC BY' && c.predicted_labels.captions===null));
+    assert.ok(mains.every(c=>c.license==='CC BY'));
   }
   for(const clip of preview.clips) assert.ok(fs.statSync(path.join(dir,clip.video_url)).size>0);
+  for(const frame of preview.example_frames) assert.ok(fs.statSync(path.join(dir,frame.image_url)).size>0);
 });
 
 test('PID assignment is repeatable and distributes participants; preview uses randomness', () => {
@@ -101,18 +106,65 @@ test('PID assignment is repeatable and distributes participants; preview uses ra
   assert.equal(api.chooseList(fixed,null,()=>0.99),fixed.lists[7]);
 });
 
-test('manifest rejects missing fields, duplicate clips, invalid labels and credentialed URLs', () => {
+test('manifest rejects labels, missing fields, duplicate clips, incomplete practice and credentialed URLs', () => {
+  const firstPractice=p=>p.clips.find(c=>c.clip_id===p.practice_ids[0]);
+  const firstMain=p=>p.clips.find(c=>!p.practice_ids.includes(c.clip_id));
   for (const mutate of [p=>delete p.clips[0].channel_id,p=>p.clips.push(p.clips[0]),
-    p=>p.clips[0].duration=0,p=>p.clips[0].predicted_labels.captions='false',
+    p=>p.clips[0].duration=0,
+    p=>firstMain(p).predicted_labels={captions:true},p=>firstMain(p).group='A',p=>firstMain(p).caption_present=true,
+    p=>firstMain(p).expected_presence=firstPractice(p).expected_presence,
     p=>p.clips[0].video_url='https://u:p@example.org/v.mp4',
     p=>p.clips[0].video_url='https://example.org/v.mp4?token=secret',
-    p=>p.base_url='file:///tmp/',p=>p.practice_ids=['missing','missing'],
-    p=>delete p.clips.find(c=>c.clip_id===p.practice_ids[0]).expected_presence.logos]) {
+    p=>p.base_url='file:///tmp/',
+    p=>p.practice_ids=['missing'],p=>p.practice_ids=[],p=>p.practice_ids=[p.practice_ids[0],p.practice_ids[0]],
+    p=>delete firstPractice(p).expected_presence.scene_text,p=>delete firstPractice(p).feedback.logos,
+    p=>delete p.example_frames,p=>p.example_frames[0].image_url='https://u:p@example.org/f.jpg']) {
     const pool=clone(preview);mutate(pool);assert.throws(()=>api.validatePool(pool,'https://example.org/pool.json'));
   }
-  const pool=clone(preview);delete pool.clips[0].predicted_labels;
-  assert.doesNotThrow(()=>api.validatePool(pool,'https://example.org/pool.json'));
   assert.equal(api.mediaURL('v.mp4','https://cdn.example/clips/'),'https://cdn.example/clips/v.mp4');
+});
+
+test('committed study files are prediction-free, carry one media address and give 100 sets of 16', () => {
+  api.validatePool(study,'https://example.org/study/pool.json');
+  api.validateLists(study,studyLists);
+  assert.match(study.base_url,/^https:\/\/storage\.googleapis\.com\/[a-z0-9-]+\/$/,'one absolute media address');
+  assert.equal(studyLists.lists.length,100);assert.equal(studyLists.main_count,16);
+  assert.equal(study.practice_ids.length,5);
+  const text=JSON.stringify(study)+JSON.stringify(studyLists);
+  for (const word of ['predicted','_present','"group"','website_']) assert.ok(!text.includes(word),word);
+  const urls=[...study.clips.map(c=>c.video_url),...study.example_frames.map(f=>f.image_url)];
+  assert.ok(urls.every(u=>!/^[a-z]+:|^\//i.test(u)),'every media path is relative to base_url');
+  assert.ok(study.clips.every(c=>c.video_url==='clips/'+c.clip_id+'.mp4'),'served file names are clip IDs only');
+  assert.deepEqual(new Set(study.example_frames.map(f=>f.id)),new Set(['captions','other_text','logos','logos_text','scene_text']));
+  const practiceFile=JSON.parse(fs.readFileSync(path.join(studyDir,'practice.json')));
+  assert.deepEqual(study.practice_ids,practiceFile.practice.map(p=>p.clip_id));
+  assert.equal(new Set(studyLists.lists.flatMap(l=>l.clip_ids)).size,study.clips.length-5,'every main clip is used');
+});
+
+test('study pool builder groups by pipeline label, keeps labels private and adds website-flagged clips', () => {
+  const row=(id,labels)=>({clip_id:id,source_id:'s-'+id,channel_id:'ch',duration:'12.5',processing_status:'complete',method:'m',
+    ...Object.fromEntries(['caption_present','watermark_present','other_added_text_present','added_text_present','added_logo_present',
+      'any_added_overlay_present','scene_text_present','scene_logo_present'].map(k=>[k,String(labels.includes(k))]))});
+  const pipeline=[row('a',['caption_present','any_added_overlay_present']),row('b',['watermark_present','any_added_overlay_present']),
+    row('c',['scene_text_present']),row('p',['other_added_text_present','any_added_overlay_present']),
+    {...row('e',[]),processing_status:'error'}];
+  const website=['a','b','c','p','d'].map(id=>({clip_id:id,on_screen_text_present:String(id==='b'),added_text_or_watermark_present:String(id==='d')}));
+  const answers={captions:false,other_text:true,logos:false,scene_text:false};
+  const practice={status:'confirmed',practice:[{clip_id:'p',expected_presence:answers,feedback:Object.fromEntries(Object.keys(answers).map(k=>[k,'why']))}],
+    example_frames:[{id:'captions',clip_id:'a',time:1,image_url:'frames/example-1.jpg',caption:'c'}]};
+  const out=buildStudyPool({pipeline,extra:[{clip_id:'d',source_id:'s-d',channel_id:'ch2',duration:'11'}],website,practice,
+    poolId:'study',baseURL:'https://media.example/'});
+  assert.deepEqual(out.groups.map(g=>g.clip_id+g.group),['aA','bB','cC','dD']);
+  assert.deepEqual(out.manifest.clips.map(c=>c.clip_id),['a','b','c','d','p'],'failed clips are excluded');
+  assert.ok(!/true|false/.test(JSON.stringify(out.manifest.clips.filter(c=>c.clip_id!=='p'))),'no labels in served main clips');
+  assert.deepEqual(out.manifest.example_frames,[{id:'captions',image_url:'frames/example-1.jpg',caption:'c'}]);
+  const key=new Map(out.key.map(k=>[k.clip_id,k]));
+  assert.equal(key.get('a').caption_present,true);assert.equal(key.get('p').group,'practice');
+  assert.equal(key.get('b').website_on_screen_text_present,true);assert.equal(key.get('d').website_added_text_or_watermark_present,true);
+  assert.equal(key.get('d').caption_present,undefined,'group D has no pipeline labels');
+  assert.throws(()=>buildStudyPool({pipeline,extra:[{clip_id:'d',source_id:'s-a',channel_id:'x',duration:'11'}],website,practice,poolId:'s',baseURL:'https://m.example/'}),/shares a source/);
+  assert.throws(()=>pipelineGroup(row('x',['any_added_overlay_present'])),/without a category/);
+  assert.deepEqual(parseCSV('a,b\n"x, ""y""",2\n'),[{a:'x, "y"',b:'2'}]);
 });
 
 test('runtime rejects stale lists, unknown clips, duplicate sources and practice clips in lists', () => {
@@ -131,11 +183,14 @@ function runtime(search='') {
     window:{location:{search},innerWidth:1280,innerHeight:720,matchMedia:()=>({matches:true})},
     jsPsych:{data:{addProperties:p=>Object.assign(added,p),get:()=>({last:()=>({values:()=>[added.lastTrial]})})}},
     jsPsychInstructions:'instructions',jsPsychHtmlButtonResponse:'buttons',jsPsychCallFunction:'call',jsPsychVideoRating:'video'});
-  for(const file of ['stimuli.js','pool.js','helpers.js','experiment.js']) vm.runInContext(fs.readFileSync(path.join(dir,file),'utf8'),context);
+  for(const file of ['stimuli.js','pool.js','helpers.js','consent.js','experiment.js']) vm.runInContext(fs.readFileSync(path.join(dir,file),'utf8'),context);
+  assert.equal(context.videoRatingPilotSettings.manifest,'study/pool.json','deploy loads the study manifest');
+  // Tests run the CC BY fixture, whose relative media paths resolve from this folder.
+  context.videoRatingPilotSettings={manifest:'pool.json',lists:'lists.json'};
   return {context,added};
 }
 
-test('timeline records identifiers, assignments, labels and practice outcomes without scoring main clips', () => {
+test('timeline records identifiers, assignment, set position and practice outcomes without labels', () => {
   const {context,added}=runtime('?PROLIFIC_PID=preferred&PROLIFIC_ID=legacy&STUDY_ID=s&SESSION_ID=x');
   const timeline=context.videoRatingPilotTimeline(preview,fixed,new URLSearchParams(context.window.location.search));
   assert.equal(added.PROLIFIC_PID,'preferred');assert.equal(added.STUDY_ID,'s');assert.equal(added.SESSION_ID,'x');
@@ -145,10 +200,13 @@ test('timeline records identifiers, assignments, labels and practice outcomes wi
   assert.deepEqual(practices.map(t=>t.data.clip_id),preview.practice_ids);
   const mains=videos.filter(t=>t.data.exp_stage==='test');
   assert.deepEqual(mains.map(t=>t.data.clip_id),api.chooseList(fixed,'preferred').clip_ids);
-  const practice=practices[0], data={presence:practice.data.expected_presence,media_error:null};
+  assert.deepEqual(mains.map(t=>t.data.list_position),mains.map((_,i)=>i+1));
+  assert.ok(videos.every(t=>!('predicted_labels' in t.data)),'trial data carries no predictions');
+  const practice=practices[0], data={presence:{...practice.data.expected_presence},media_error:null};
   practice.on_finish(data);assert.equal(data.practice_correct,true);
-  const wrong={presence:{...practice.data.expected_presence,captions:!practice.data.expected_presence.captions},media_error:null};
-  practice.on_finish(wrong);assert.equal(wrong.practice_correct,false);
+  assert.deepEqual({...data.practice_question_correct},{captions:true,other_text:true,logos:true,scene_text:true});
+  const wrong={presence:{...practice.data.expected_presence,scene_text:!practice.data.expected_presence.scene_text},media_error:null};
+  practice.on_finish(wrong);assert.equal(wrong.practice_correct,false);assert.equal(wrong.practice_question_correct.scene_text,false);
   const failed={presence:{},media_error:'error'};practice.on_finish(failed);assert.equal(failed.practice_correct,null);
   const main=mains[0], result={presence:{}};main.on_finish(result);
   assert.equal(result.practice_correct,undefined);assert.equal(main.data.expected_presence,null);
@@ -156,26 +214,112 @@ test('timeline records identifiers, assignments, labels and practice outcomes wi
   context.video_rating_pilot_init();assert.equal(context.video_rating_pilot_experiment.length,1);
 });
 
-test('practices and instructions teach captions-only Space and D, and feedback reports recorded presses', () => {
+test('instructions define each category with an example frame, and practice feedback explains every question', () => {
   const {context,added}=runtime();
-  const timeline=Array.from(context.videoRatingPilotTimeline(preview,fixed,new URLSearchParams()));
-  const pages=timeline.find(t=>t.type==='instructions').pages.join(' ');
-  assert.match(pages,/Press <strong>Space<\/strong> as soon as you notice captions or subtitles[^<]*Do not press Space for other added text or logos/);
-  assert.match(pages,/Press <strong>D<\/strong> whenever something is distracting or inappropriate/);
+  const ready={...clone(study),base_url:'https://media.example/survey/'};
+  const timeline=Array.from(context.videoRatingPilotTimeline(ready,studyLists,new URLSearchParams()));
+  const pages=timeline.find(t=>t.type==='instructions').pages;
+  const all=pages.join(' ');
+  assert.match(all,/Press <strong>Space<\/strong> as soon as you notice captions or subtitles[^<]*Do not press Space for other added text or logos/);
+  assert.match(all,/Press <strong>D<\/strong> whenever something is distracting or inappropriate/);
+  assert.match(all,/16 short videos after 5 practice videos\. Allow about 12 minutes/);
+  for (const [title,frames,words] of [['Captions or subtitles',1,/writes out or translates speech or sounds.*Titles and name labels are <strong>not<\/strong> captions/],
+    ['Other added text',1,/titles, title cards, name labels/],
+    ['Logos or watermarks',2,/graphic logo or emblem.*channel name or @handle written as text.*stock-footage watermark/],
+    ['Writing in the scene does not count as added',1,/clothing, products, signs or storefronts.*Ignore arrows, circles/]]) {
+    const page=pages.find(p=>p.includes('<h2>'+title+'</h2>'));
+    assert.ok(page,title);assert.match(page,words);
+    const images=[...page.matchAll(/<img src="([^"]+)"/g)].map(m=>m[1]);
+    assert.equal(images.length,frames,title);
+    assert.ok(images.every(u=>u.startsWith('https://media.example/survey/frames/')),'example frames come from the media address');
+  }
   const videos=timeline.filter(t=>t.type==='video');
-  const [first,second]=videos.filter(t=>t.data.exp_stage==='practice');
-  assert.match(first.prompt,/press Space as soon as a caption appears, but not for the timecode/);
-  assert.match(second.prompt,/press Space only for a caption/);assert.match(second.prompt,/press D once/);
+  const practices=videos.filter(t=>t.data.exp_stage==='practice');
+  assert.equal(practices.length,5);
+  assert.match(practices[0].prompt,/press Space as soon as captions appear/);
+  assert.match(practices[1].prompt,/press Space only for captions/);assert.match(practices[1].prompt,/press D once/);
+  assert.ok(practices.slice(2).every(t=>/answer as you will/.test(t.prompt)));
   assert.ok(videos.filter(t=>t.data.exp_stage==='test').every(t=>!('prompt' in t)),'main clips use the plugin default prompt');
+  assert.ok(!timeline.some(t=>t.data && t.data.trial_id==='credits'),'unattributed study clips need no credits pages');
   const feedback=timeline.filter(t=>t.data && t.data.trial_id==='practice_feedback');
-  added.lastTrial={media_error:null,practice_correct:true,notice_times:[1.23,2.5],distracting_times:[]};
+  assert.equal(feedback.length,5);
+  const clip=ready.clips.find(c=>c.clip_id===ready.practice_ids[0]);
+  added.lastTrial={media_error:null,practice_correct:false,presence:{...clip.expected_presence,logos:!clip.expected_presence.logos},notice_times:[1.23,2.5],distracting_times:[]};
   const one=feedback[0].stimulus();
+  for (const label of ['Captions or subtitles','Other added text','Logos or watermarks','Writing in the scene']) assert.ok(one.includes(label),label);
+  for (const why of Object.values(clip.feedback)) assert.ok(one.includes(context.videoRatingPilot.escape(why)),why);
+  assert.match(one,/Some answers differ/);assert.equal((one.match(/class="wrong"/g)||[]).length,1);
   assert.match(one,/Space was recorded 2 times, first at 1\.2 s\. In the videos, press Space as soon as you notice captions or subtitles/);
   assert.doesNotMatch(one,/D press|D was/);
+  const second=ready.clips.find(c=>c.clip_id===ready.practice_ids[1]);
+  added.lastTrial={media_error:null,practice_correct:true,presence:second.expected_presence,notice_times:[],distracting_times:[0.5]};
   const two=feedback[1].stimulus();
-  assert.match(two,/Space was recorded 2 times.*This example has no captions, so Space was not needed.*No D press was recorded/);
-  added.lastTrial={media_error:null,practice_correct:true,notice_times:[],distracting_times:[0.5]};
-  assert.match(feedback[1].stimulus(),/No Space press was recorded\. This example has no captions.*D was recorded 1 time, first at 0\.5 s/);
+  assert.match(two,/All four answers were correct/);
+  assert.match(two,/No Space press was recorded\. This example has no captions.*D was recorded 1 time, first at 0\.5 s/);
+  added.lastTrial={media_error:'media_error_4',presence:{},notice_times:[],distracting_times:[]};
+  assert.match(feedback[2].stimulus(),/Playback failed.*not scored/);
+});
+
+test('deploy group_index selects the set in turn, then the Prolific ID hash, then random', () => {
+  const {context,added}=runtime('?PROLIFIC_PID=person&STUDY_ID=s&SESSION_ID=x');
+  context.window.efVars={group_index:103};
+  context.videoRatingPilotTimeline(study,studyLists,new URLSearchParams(context.window.location.search));
+  assert.equal(added.assignment_mode,'deploy_group_index');assert.equal(added.group_index,103);
+  assert.equal(added.list_id,studyLists.lists[3].list_id);assert.equal(added.PROLIFIC_PID,'person');
+  for (const value of [0,'7',99]) assert.equal(api.assignList(studyLists,{groupIndex:value}).list,studyLists.lists[Number(value)%100]);
+  const seen=new Set(Array.from({length:100},(_,i)=>api.assignList(studyLists,{groupIndex:i+1}).list.list_id));
+  assert.equal(seen.size,100,'100 consecutive participants get 100 different sets');
+  for (const bad of [-1,1.5,'x','',null,undefined,'3a']) {
+    const a=api.assignList(studyLists,{groupIndex:bad,pid:'person'});
+    assert.equal(a.mode,'participant_hash');assert.equal(a.list,api.chooseList(studyLists,'person'));assert.equal(a.group_index,null);
+  }
+  const {context:bare,added:none}=runtime('');
+  bare.videoRatingPilotTimeline(study,studyLists,new URLSearchParams(''));
+  assert.equal(none.assignment_mode,'preview_random');assert.equal(none.PROLIFIC_PID,null);assert.equal(none.STUDY_ID,null);
+});
+
+test('consent comes first, renders the protocol 79011 text word for word, and the deploy config loads it', () => {
+  const {context}=runtime();
+  const timeline=Array.from(context.videoRatingPilotTimeline(preview,fixed,new URLSearchParams()));
+  assert.equal(timeline[0].type,context.jsPsychVideoRatingConsent);
+  const raw=context.videoRatingPilotConsentText, html=context.videoRatingPilotConsentHTML(raw);
+  const text=html.replace(/<br>/g,'\n').replace(/<\/p><p>/g,'\n\n').replace(/<[^>]+>/g,'')
+    .replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+  const words=t=>t.split(/\s+/).filter(Boolean);
+  assert.deepEqual(words(text),words(raw),'every word, in order');
+  for (const phrase of ['between 18-50 years of age','Dr. Russell Poldrack','irbnonmed@stanford.edu','CERTIFICATE OF CONFIDENTIALITY:']) assert.ok(raw.includes(phrase),phrase);
+  assert.match(html,/<strong>DESCRIPTION:<\/strong>/);
+  const config=JSON.parse(fs.readFileSync(path.join(dir,'config.json')))[0];
+  assert.ok(config.run.indexOf('consent.js')>=0 && config.run.indexOf('consent.js')<config.run.indexOf('experiment.js'));
+  assert.equal(config.time,12);
+});
+
+test('no participant-visible page outside the consent text mentions pay', () => {
+  const {context,added}=runtime('?PROLIFIC_PID=person');
+  const timeline=Array.from(context.videoRatingPilotTimeline(study,studyLists,new URLSearchParams('?PROLIFIC_PID=person')));
+  const shown=[];
+  for (const lastTrial of [{media_error:null,practice_correct:false,presence:{captions:true},notice_times:[1],distracting_times:[2]},
+    {media_error:null,practice_correct:true,presence:{},notice_times:[],distracting_times:[]},
+    {media_error:'media_error_4',presence:{},notice_times:[],distracting_times:[]}]) {
+    added.lastTrial=lastTrial;
+    for (const node of timeline.slice(1)) {
+      shown.push(...(node.pages||[]),...(node.choices||[]),node.prompt||'',node.heading||'');
+      shown.push(typeof node.stimulus==='function'?node.stimulus():node.stimulus||'');
+    }
+  }
+  const text=shown.join(' ');
+  for (const page of ['Video Rating Pilot','While each video plays','Practice feedback','Playback failed','Practice complete','Thank you']) assert.ok(text.includes(page),page);
+  const pay=/\$\s*\d|\bpa(y|id)\b|bonus|compensat/i;
+  assert.ok(pay.test('You will be paid $2.40 for this study.'),'the check rejects a stated amount');
+  assert.doesNotMatch(text,pay,'the survey itself states no pay');
+});
+
+test('the CC BY fixture keeps credits pages for attributed clips', () => {
+  const {context}=runtime();
+  const timeline=Array.from(context.videoRatingPilotTimeline(preview,fixed,new URLSearchParams()));
+  const pages=timeline.filter(t=>t.data && t.data.trial_id==='credits');
+  assert.equal(pages.length,Math.ceil(16/3));
+  assert.match(pages[0].stimulus,/CC BY/);
 });
 
 test('legacy deploy identifier remains supported and small/coarse devices are blocked', () => {

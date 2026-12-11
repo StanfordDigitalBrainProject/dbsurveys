@@ -1,0 +1,67 @@
+{
+  "status": "confirmed by the study owner on 2026-12-08: five practice clips, their answers, feedback and example frames",
+  "practice": [
+    {
+      "clip_id": "CzgwZ7wTDAk_part_00000000",
+      "expected_presence": {"captions": true, "other_text": false, "logos": false, "scene_text": false},
+      "feedback": {
+        "captions": "Yes. The white text near the bottom (\"Hey guys, welcome back to my channel.\") writes out what the speaker says.",
+        "other_text": "No. All of the added text here is captions of the speech.",
+        "logos": "No. There is no channel name, logo or watermark on top of the video.",
+        "scene_text": "No. There is no readable writing on objects in the scene."
+      }
+    },
+    {
+      "clip_id": "aGdvY4AKiPU_part_00000005",
+      "expected_presence": {"captions": false, "other_text": false, "logos": true, "scene_text": false},
+      "feedback": {
+        "captions": "No. Nothing in this clip writes out speech or sounds.",
+        "other_text": "No. The only added writing is part of the logo.",
+        "logos": "Yes. The small cartoon emblem in the top-right corner is a channel logo added on top of the video.",
+        "scene_text": "No. There is no readable writing on the grill or the food."
+      }
+    },
+    {
+      "clip_id": "-Jj5MTtfJfQ_part_00000007",
+      "expected_presence": {"captions": false, "other_text": false, "logos": true, "scene_text": true},
+      "feedback": {
+        "captions": "No. Nothing in this clip writes out speech or sounds.",
+        "other_text": "No. The only added text is the channel mark.",
+        "logos": "Yes. \"SCI\" in the blue square at the bottom right is the channel's name, added on top of the video. A channel name or @handle counts as a logo or watermark even when it is only letters.",
+        "scene_text": "Yes. The labels on the sauce bottles are writing in the scene itself. They are not added, so they do not count as added text."
+      }
+    },
+    {
+      "clip_id": "e3q2p6El5NA_part_00000001",
+      "expected_presence": {"captions": false, "other_text": true, "logos": false, "scene_text": false},
+      "feedback": {
+        "captions": "No. The words name each ingredient; they do not write out speech or sounds.",
+        "other_text": "Yes. The large white labels (\"SPAGHETTI\", \"TOMATOES\" and so on) were added in editing to explain what is happening.",
+        "logos": "No. There is no channel name, logo or watermark.",
+        "scene_text": "No. There is no readable writing on objects in the scene."
+      }
+    },
+    {
+      "clip_id": "cuDw4iX8wYw_part_00000001",
+      "expected_presence": {"captions": false, "other_text": false, "logos": false, "scene_text": true},
+      "feedback": {
+        "captions": "No. Nothing was added on top of this video.",
+        "other_text": "No. Nothing was added on top of this video.",
+        "logos": "No. The brand names on the mustard tin and the signs are physically in the room, not added on top, so they are not logos or watermarks here.",
+        "scene_text": "Yes. The mustard tin and the signs behind the speaker have readable writing in the scene itself."
+      }
+    }
+  ],
+  "example_frames": [
+    {"id": "captions", "clip_id": "CzgwZ7wTDAk_part_00000000", "time": 1.0, "image_url": "frames/example-1.jpg",
+      "caption": "Captions: the text at the bottom writes out what the speaker says."},
+    {"id": "other_text", "clip_id": "e3q2p6El5NA_part_00000001", "time": 1.2, "image_url": "frames/example-2.jpg",
+      "caption": "Other added text: a label naming the ingredient, added in editing."},
+    {"id": "logos", "clip_id": "aGdvY4AKiPU_part_00000005", "time": 2.2, "image_url": "frames/example-3.jpg",
+      "caption": "Logo: a small graphic emblem added in the top-right corner."},
+    {"id": "logos_text", "clip_id": "-Jj5MTtfJfQ_part_00000007", "time": 6.0, "image_url": "frames/example-4.jpg",
+      "caption": "Watermark: the channel name \"SCI\" added at the bottom right, written as letters."},
+    {"id": "scene_text", "clip_id": "cuDw4iX8wYw_part_00000001", "time": 1.0, "image_url": "frames/example-5.jpg",
+      "caption": "Writing in the scene: brand names on a tin and signs in the room. These are not added."}
+  ]
+}
