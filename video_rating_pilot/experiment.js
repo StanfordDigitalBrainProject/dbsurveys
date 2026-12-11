@@ -4,6 +4,10 @@ var videoRatingPilotMinutes = 12;
 var videoRatingPilotQuestionLabels = {captions:'Captions or subtitles', other_text:'Other added text',
   logos:'Logos or watermarks', scene_text:'Writing in the scene'};
 
+var videoRatingPilotInactivityHTML='<section class="video-rating-pilot inactivity-end"><h2>Study ended for inactivity</h2>'+
+  '<p>This study ended because it was left idle and can no longer be completed.</p>'+
+  '<p>Please return your submission on Prolific.</p></section>';
+
 // The terminal page deliberately never finishes its trial. Deploy's on_finish
 // uploads status "finished"; dataSync uploads "started" without completing a battery.
 function videoRatingPilotSession(instance) {
@@ -26,9 +30,7 @@ function videoRatingPilotSession(instance) {
       instance.data.write(Object.assign({},details,properties()));
       instance.data.addDataToLastTrial({trial_id:'inactivity_end'});
       if(instance.pluginAPI) instance.pluginAPI.cancelAllKeyboardResponses();
-      display.innerHTML='<section class="video-rating-pilot inactivity-end"><h2>Study ended for inactivity</h2>'+
-        '<p>This study ended because it was left idle and can no longer be completed.</p>'+
-        '<p>Please return your submission on Prolific.</p></section>';
+      display.innerHTML=videoRatingPilotInactivityHTML;
       if(typeof window.dataSync==='function') window.dataSync();
     }
   };
@@ -52,12 +54,13 @@ function videoRatingPilotTimedScreen(node,session,seconds,reason) {
       },function(){
         observer.disconnect();
         if(reason==='finish') jsPsych.finishTrial({auto_submitted:true});
+        else if(reason==='consent') display.innerHTML=videoRatingPilotInactivityHTML;
         else session.end(display,reason+'_timeout',{timed_out_screen:node.data.trial_id,
           instruction_page:section.dataset.instructionPage ? Number(section.dataset.instructionPage) : null});
       });clock.resume();
     }
     observer=new MutationObserver(arm);observer.observe(display,{childList:true});arm();
-    // Declining consent still records nothing and ends on its original page.
+    // Like a consent timeout, declining records and syncs nothing before consent.
     var decline=display.querySelector('.consent-decline');
     if(decline) decline.addEventListener('click',function(){clock.stop();observer.disconnect();});
   };
@@ -141,8 +144,11 @@ function videoRatingPilotTimeline(pool, bundle, params) {
     on_finish:function(data){
       session.video(data);
       if(stage!=='practice') return;
-      data.practice_question_correct=data.media_error ? null : Object.fromEntries(videoRatingPool.questions.map(function(c){return [c,data.presence[c]===clip.expected_presence[c]];}));
-      data.practice_correct=data.media_error ? null : videoRatingPool.questions.every(function(c){return data.practice_question_correct[c];});
+      if(data.media_error){data.practice_question_correct=null;data.practice_correct=null;return;}
+      var scores=Object.fromEntries(videoRatingPool.questions.map(function(c){
+        return [c,data.presence[c]===null ? null : data.presence[c]===clip.expected_presence[c]];}));
+      data.practice_question_correct=scores;
+      data.practice_correct=data.video_timeout_step || Object.values(scores).includes(null) ? null : Object.values(scores).every(Boolean);
     }
   };
   if(stage==='practice') node.prompt=practicePrompts[index] || 'Practice: watch the whole clip and answer as you will for the real videos.';

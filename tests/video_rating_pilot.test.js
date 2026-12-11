@@ -208,6 +208,16 @@ test('timeline records identifiers, assignment, set position and practice outcom
   const wrong={presence:{...practice.data.expected_presence,scene_text:!practice.data.expected_presence.scene_text},media_error:null};
   practice.on_finish(wrong);assert.equal(wrong.practice_correct,false);assert.equal(wrong.practice_question_correct.scene_text,false);
   const failed={presence:{},media_error:'error'};practice.on_finish(failed);assert.equal(failed.practice_correct,null);
+  const idle={presence:{captions:null,other_text:null,logos:null,scene_text:null},media_error:null,video_timeout_step:'ready'};
+  practice.on_finish(idle);assert.equal(idle.practice_correct,null,'a Play timeout is not scored as wrong');
+  assert.deepEqual({...idle.practice_question_correct},{captions:null,other_text:null,logos:null,scene_text:null});
+  const expected=practice.data.expected_presence;
+  const partial={presence:{captions:expected.captions,other_text:!expected.other_text,logos:null,scene_text:null},media_error:null,video_timeout_step:'presence'};
+  practice.on_finish(partial);assert.equal(partial.practice_correct,null);
+  assert.deepEqual({...partial.practice_question_correct},{captions:true,other_text:false,logos:null,scene_text:null});
+  const late={presence:{...expected},media_error:null,video_timeout_step:'annotation_captions'};
+  practice.on_finish(late);assert.equal(late.practice_correct,null,'a timed-out practice is never scored correct');
+  assert.deepEqual({...late.practice_question_correct},{captions:true,other_text:true,logos:true,scene_text:true});
   const main=mains[0], result={presence:{}};main.on_finish(result);
   assert.equal(result.practice_correct,undefined);assert.equal(main.data.expected_presence,null);
   assert.equal(main.video_url,'https://example.org/assets/'+preview.clips.find(c=>c.clip_id===main.data.clip_id).video_url);
@@ -404,5 +414,5 @@ test('session records three timed-out videos across stages and holds the timelin
   const display={innerHTML:''};session.end(display,added.early_end_reason);
   assert.equal(synced,1);assert.equal(finished,0);assert.match(display.innerHTML,/return.*Prolific/);
   assert.equal(records.at(-1).trial_id,'inactivity_end');assert.equal(records.at(-1).early_end_reason,'video_timeout_limit');
-  session.end(display,'consent_timeout');assert.equal(synced,1,'ending is idempotent');
+  session.end(display,'instructions_timeout');assert.equal(synced,1,'ending is idempotent');
 });

@@ -175,8 +175,9 @@ async function runVideoRatingTimeoutBrowserTests() {
         assert(!q('.inactivity-end'),'each instruction page receives its own allowance');
       } else await advance(((reason==='consent'?300:120)-29)*1000);
       assert(!q('.screen-warning').hidden && /29 s left/.test(q('.screen-warning').textContent),'last-30-seconds warning on '+reason);
-      await advance(31000);await until(()=>q('.inactivity-end'));
-      assert(completions===0 && uploads.at(-1).at(-1).early_end_reason===reason+'_timeout' && uploads.at(-1).at(-1).trial_id==='inactivity_end','screen timeout uploads partial data without completing: '+reason);
+      const uploaded=uploads.length;await advance(31000);await until(()=>q('.inactivity-end'));
+      if(reason==='consent') assert(completions===0 && uploads.length===uploaded && !jsPsych.data.get().values().some(d=>d.trial_id==='inactivity_end'),'consent timeout records and uploads nothing');
+      else assert(completions===0 && uploads.at(-1).at(-1).early_end_reason===reason+'_timeout' && uploads.at(-1).at(-1).trial_id==='inactivity_end','screen timeout uploads partial data without completing: '+reason);
       q('button')?.click();await wait(20);assert(q('.inactivity-end'),'ended page has no route to completion');
     }
     // Two practices and a test video share one strike count; feedback is skipped.
