@@ -51,12 +51,16 @@
 .video-rating-pilot .examples.two figure { width: 256px; }
 .video-rating-pilot .examples.two img { max-height: 144px; }
 .video-rating-pilot .examples figcaption { font-size: 14px; line-height: 1.3; margin-top: 4px; }
-.video-rating-pilot .practice-feedback table { border-collapse: collapse; font-size: 15px; line-height: 1.3; }
-.video-rating-pilot .practice-feedback th, .video-rating-pilot .practice-feedback td { border-bottom: 1px solid #d5dbe3; padding: 5px 8px; text-align: left; vertical-align: top; }
-.video-rating-pilot .practice-feedback thead th { font-size: 14px; }
-.video-rating-pilot .practice-feedback tbody th { white-space: nowrap; }
-.video-rating-pilot .practice-feedback td:nth-child(2), .video-rating-pilot .practice-feedback td:nth-child(3) { white-space: nowrap; }
-.video-rating-pilot .practice-feedback tr.wrong td:nth-child(2) { color: #a3261b; font-weight: 600; }
+.video-rating-pilot .feedback-answers article { display: grid; grid-template-columns: 220px 1fr; gap: 16px; padding: 9px 0; border-bottom: 1px solid #c6ced8; }
+.video-rating-pilot .feedback-answers h3 { font-size: 17px; margin: 0; }
+.video-rating-pilot .feedback-answers p { margin: 0 0 3px; }
+.video-rating-pilot .feedback-answers .wrong strong { color: #97281b; }
+.video-rating-pilot .feedback-answers .right strong { color: #24562d; }
+.video-rating-pilot { position: relative; }
+.video-rating-pilot .step-countdown { position: absolute; right: 16px; top: 0; margin: 0; font-weight: 600; font-size: 16px; }
+.video-rating-pilot .screen-warning { margin: 6px 0 0; font-size: 16px; font-weight: 600; color: #7a2c0b; }
+.video-rating-pilot .screen-warning[hidden] { display: none; }
+.video-rating-pilot.consent .screen-warning { position: absolute; right: 16px; top: 0; margin: 0; }
 .video-rating-pilot.consent h2 { margin-bottom: 6px; }
 /* The protocol text is long; this one screen scrolls inside its own box. */
 .video-rating-pilot .consent-text { max-height: calc(100vh - 230px); min-height: 150px; overflow-y: auto; border: 1px solid #a9b4c2; border-radius: 5px; padding: 4px 12px; font-size: 15px; }

@@ -21,9 +21,10 @@ var jsPsychVideoRating = (function (jspsych) {
       var presence = {}, ratings = {}, boxes = [], current = 0, active = [], anchor = null, draft = null;
       var playedThrough = false, mediaError = null, playbackStarted = null, presenceStarted = null, presenceRT = null;
       var annotationStarted = null, requestedFrame = 0, frameSource = null;
+      var stepClock=null, timedOutStep=null;
       var presses = {notice:{times:[], rts:[]}, distracting:{times:[], rts:[]}};
       display.innerHTML = '<section class="video-rating-pilot"><h2></h2>' +
-        '<p class="watch-prompt"></p><div class="trial-grid"><div class="video-panel">' +
+        '<p class="step-countdown" role="timer" aria-label="Time remaining for this step"></p><p class="watch-prompt"></p><div class="trial-grid"><div class="video-panel">' +
         '<div class="frame"><video playsinline preload="auto" disablepictureinpicture></video>' +
         '<div class="drawing" hidden aria-label="Drag boxes around the selected category"></div></div>' +
         '<p class="key-reminder">' + Object.keys(pressKeys).map(function (code) {
@@ -53,9 +54,32 @@ var jsPsychVideoRating = (function (jspsych) {
       q('.watch-prompt').textContent = trial.prompt;
       // The status line stays hidden before playback so the Play screen fits the shortest window.
       function status(text) {q('.status').textContent = text; q('.status').hidden = false;}
+      function stopClock(){if(stepClock)stepClock.stop();stepClock=null;}
+      function readPresence(){
+        questions.forEach(function(c){var input=q('input[name="'+c.id+'"]:checked');presence[c.id]=input ? input.value==='yes' : null;});
+        categories.forEach(function(c){if(!(c.id in ratings))ratings[c.id]=null;});
+      }
+      function saveCategory(){
+        var input=q('input[name="distraction"]:checked'), category=categories[current].id;
+        var rating=input ? Number(input.value) : null;
+        ratings[category]=rating;
+        active.forEach(function(b){boxes.push(Object.assign({},b,{category:category,rating:rating}));});
+      }
+      function startClock(step,seconds){
+        stopClock();
+        stepClock=videoRatingPilotTimer(seconds,function(left,paused){
+          q('.step-countdown').textContent=left+' s left'+(paused?' (loading — paused)':'');
+        },function(){
+          timedOutStep=step;
+          if(phase==='ready' || phase==='presence')readPresence();
+          if(phase==='presence')presenceRT=performance.now()-presenceStarted;
+          if(phase==='draw')saveCategory();
+          finish();
+        });
+      }
       function finish() {
         if (phase === 'finished') return;
-        phase = 'finished'; video.pause(); document.removeEventListener('keydown', onKey);
+        stopClock();phase = 'finished'; video.pause(); document.removeEventListener('keydown', onKey);
         jsPsych.finishTrial({notice_times:presses.notice.times, notice_rts_ms:presses.notice.rts,
           distracting_times:presses.distracting.times, distracting_rts_ms:presses.distracting.rts,
           annotation_frame_source:frameSource, presence:presence, distraction:ratings, boxes:boxes,
@@ -63,11 +87,12 @@ var jsPsychVideoRating = (function (jspsych) {
           rt:performance.now()-started, playback_start_rt_ms:playbackStarted === null ? null : playbackStarted-started,
           video_duration:Number.isFinite(video.duration) ? video.duration : null,
           video_width:video.videoWidth, video_height:video.videoHeight,
-          played_through:playedThrough, media_error:mediaError});
+          video_timeout_step:timedOutStep, played_through:playedThrough, media_error:mediaError});
       }
       function playbackError() {
         if (phase === 'finished') return;
         mediaError = mediaError || (video.error ? 'media_error_'+video.error.code : 'playback_failed');
+        stopClock();q('.step-countdown').textContent='Timer paused — media error';
         phase = 'error'; video.pause();
         ['.play','.key-reminder','.presence','.annotation','.drawing'].forEach(function (s) {q(s).hidden=true;});
         q('.error').hidden=false; status('Playback problem. Retry or continue without rating.');
@@ -86,15 +111,25 @@ var jsPsychVideoRating = (function (jspsych) {
       }
       document.addEventListener('keydown', onKey);
       q('.play').onclick = async function () {
-        phase='watch'; q('.play').hidden=true; status('Please watch until the video ends. Press Space or D at any time.');
+        if(phase!=='ready' || video.readyState<3)return;
+        stopClock();q('.step-countdown').textContent='';phase='watch'; q('.play').hidden=true; status('Please watch until the video ends. Press Space or D at any time.');
         try {await video.play();} catch (_) {playbackError();}
       };
+      q('.play').disabled=true;
+      function mediaReady(){
+        if(phase==='ready'){q('.play').disabled=false;if(stepClock)stepClock.resume();}
+        else if(phase==='draw')frameReady();
+      }
+      video.addEventListener('canplay',mediaReady);
+      ['waiting','seeking','loadstart'].forEach(function(event){
+        video.addEventListener(event,function(){if(stepClock)stepClock.pause();if(phase==='ready')q('.play').disabled=true;});
+      });
       video.addEventListener('playing', function () {if(playbackStarted===null) playbackStarted=performance.now();});
       video.addEventListener('error', playbackError);
       video.addEventListener('ended', function () {
         if(phase!=='watch') return;
         playedThrough=true; phase='presence'; presenceStarted=performance.now(); q('.key-reminder').hidden=true;
-        q('.presence').hidden=false; status('Answer Yes or No for each question.'); q('.status').focus();
+        q('.presence').hidden=false; startClock('presence',videoRatingPilotLimits.questions);stepClock.resume(); status('Answer Yes or No for each question.'); q('.status').focus();
       });
       function sizePicture() {
         if (!video.videoWidth || !video.videoHeight) return;
@@ -119,7 +154,7 @@ var jsPsychVideoRating = (function (jspsych) {
       function frameReady() {
         if(phase!=='draw' || video.seeking || video.readyState<2) return;
         if(Math.abs(video.currentTime-requestedFrame)>0.1) {mediaError='annotation_seek_failed'; playbackError(); return;}
-        drawing.hidden=false; renderBoxes();
+        drawing.hidden=false; renderBoxes();if(stepClock)stepClock.resume();
         status((captionsFromNotice() && requestedFrame===firstNoticeFrame() ? 'This is the frame at your first Space press. ' : '')+
           'Drag a box around '+categories[current].label.toLowerCase()+'.');
       }
@@ -127,6 +162,8 @@ var jsPsychVideoRating = (function (jspsych) {
       function captionsFromNotice() {return categories[current].id==='captions' && frameSource==='first_notice';}
       function firstNoticeFrame() {return Math.min(presses.notice.times[0],Math.max(0,video.duration-0.05));}
       function seek(time) {
+        if(stepClock)stepClock.pause();
+        if(phase==='finished')return;
         anchor=null; draft=null; drawing.hidden=true;
         requestedFrame=Math.min(time,Math.max(0,video.duration-0.05));
         q('.seek').value=requestedFrame; q('.frame-time').textContent=requestedFrame.toFixed(2)+' s';
@@ -139,12 +176,12 @@ var jsPsychVideoRating = (function (jspsych) {
         q('.annotation').reset(); q('.annotation').hidden=false;
         q('.category-title').textContent='Locate: '+categories[current].label;
         q('.seek').max=Math.max(0,video.duration-0.05);
+        startClock('annotation_'+categories[current].id,videoRatingPilotLimits.annotation);
         seek(captionsFromNotice() ? presses.notice.times[0] : 0);
       }
       q('.presence').onsubmit=function (event) {
         event.preventDefault(); if(phase!=='presence' || !q('.presence').reportValidity()) return;
-        questions.forEach(function (c) {presence[c.id]=q('input[name="'+c.id+'"]:checked').value==='yes';});
-        categories.forEach(function (c) {ratings[c.id]=null;});
+        stopClock();readPresence();
         presenceRT=performance.now()-presenceStarted; q('.presence').hidden=true;
         annotationStarted=categories.some(function(c){return presence[c.id];}) ? performance.now() : null;
         if(presence.captions) frameSource=presses.notice.times.length ? 'first_notice' : 'clip_start';
@@ -178,9 +215,7 @@ var jsPsychVideoRating = (function (jspsych) {
       q('.annotation').onsubmit=function(event){
         event.preventDefault();
         if(phase!=='draw' || anchor || !active.length || !q('.annotation').reportValidity()) return;
-        var rating=Number(q('input[name="distraction"]:checked').value), category=categories[current].id;
-        ratings[category]=rating;
-        active.forEach(function(b){boxes.push(Object.assign({},b,{category:category,rating:rating}));});
+        stopClock();saveCategory();
         current++; nextCategory();
       };
       q('.skip').onclick=function(){
@@ -188,13 +223,15 @@ var jsPsychVideoRating = (function (jspsych) {
         questions.forEach(function(c){presence[c.id]=null;}); categories.forEach(function(c){ratings[c.id]=null;}); boxes=[]; finish();
       };
       q('.retry').onclick=function(){
-        phase='ready'; mediaError=null; playedThrough=false; playbackStarted=null; presenceStarted=null;
+        stopClock();phase='ready'; mediaError=null;timedOutStep=null; playedThrough=false; playbackStarted=null; presenceStarted=null;
         presenceRT=null; annotationStarted=null; frameSource=null; presence={};
         presses={notice:{times:[], rts:[]}, distracting:{times:[], rts:[]}}; q('.key-reminder').hidden=false; ratings={}; boxes=[]; active=[]; current=0; anchor=null; draft=null;
         q('.presence').reset(); q('.annotation').reset(); q('.error').hidden=true; q('.play').hidden=false;
+        q('.play').disabled=true;startClock('ready',videoRatingPilotLimits.play);
         video.load(); q('.status').hidden=true;
       };
       // Attach error handling before assigning src (cached media can fail immediately).
+      startClock('ready',videoRatingPilotLimits.play);
       video.src=trial.video_url;
     }
   }
