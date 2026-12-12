@@ -178,7 +178,7 @@ test('runtime rejects stale lists, unknown clips, duplicate sources and practice
 
 function runtime(search='') {
   const added={};
-  const context=vm.createContext({URL,URLSearchParams,Map,Set,fetch,
+  const context=vm.createContext({URL,URLSearchParams,Map,Set,fetch,jsPsychModule:{ParameterType:{FUNCTION:'function'}},
     document:{currentScript:{src:'https://example.org/assets/stimuli.js'}},
     window:{location:{search},innerWidth:1280,innerHeight:720,matchMedia:()=>({matches:true})},
     jsPsych:{data:{addProperties:p=>Object.assign(added,p),get:()=>({last:()=>({values:()=>[added.lastTrial]})})}},
@@ -208,6 +208,16 @@ test('timeline records identifiers, assignment, set position and practice outcom
   const wrong={presence:{...practice.data.expected_presence,scene_text:!practice.data.expected_presence.scene_text},media_error:null};
   practice.on_finish(wrong);assert.equal(wrong.practice_correct,false);assert.equal(wrong.practice_question_correct.scene_text,false);
   const failed={presence:{},media_error:'error'};practice.on_finish(failed);assert.equal(failed.practice_correct,null);
+  const idle={presence:{captions:null,other_text:null,logos:null,scene_text:null},media_error:null,video_timeout_step:'ready'};
+  practice.on_finish(idle);assert.equal(idle.practice_correct,null,'a Play timeout is not scored as wrong');
+  assert.deepEqual({...idle.practice_question_correct},{captions:null,other_text:null,logos:null,scene_text:null});
+  const expected=practice.data.expected_presence;
+  const partial={presence:{captions:expected.captions,other_text:!expected.other_text,logos:null,scene_text:null},media_error:null,video_timeout_step:'presence'};
+  practice.on_finish(partial);assert.equal(partial.practice_correct,null);
+  assert.deepEqual({...partial.practice_question_correct},{captions:true,other_text:false,logos:null,scene_text:null});
+  const late={presence:{...expected},media_error:null,video_timeout_step:'annotation_captions'};
+  practice.on_finish(late);assert.equal(late.practice_correct,null,'a timed-out practice is never scored correct');
+  assert.deepEqual({...late.practice_question_correct},{captions:true,other_text:true,logos:true,scene_text:true});
   const main=mains[0], result={presence:{}};main.on_finish(result);
   assert.equal(result.practice_correct,undefined);assert.equal(main.data.expected_presence,null);
   assert.equal(main.video_url,'https://example.org/assets/'+preview.clips.find(c=>c.clip_id===main.data.clip_id).video_url);
@@ -217,7 +227,7 @@ test('timeline records identifiers, assignment, set position and practice outcom
 test('instructions define each category with an example frame, and practice feedback explains every question', () => {
   const {context,added}=runtime();
   const ready={...clone(study),base_url:'https://media.example/survey/'};
-  const timeline=Array.from(context.videoRatingPilotTimeline(ready,studyLists,new URLSearchParams()));
+  const timeline=Array.from(context.videoRatingPilotTimeline(ready,studyLists,new URLSearchParams())).flatMap(n=>n.timeline || [n]);
   const pages=timeline.find(t=>t.type==='instructions').pages;
   const all=pages.join(' ');
   assert.match(all,/Press <strong>Space<\/strong> as soon as you notice captions or subtitles[^<]*Do not press Space for other added text or logos/);
@@ -249,6 +259,8 @@ test('instructions define each category with an example frame, and practice feed
   for (const label of ['Captions or subtitles','Other added text','Logos or watermarks','Writing in the scene']) assert.ok(one.includes(label),label);
   for (const why of Object.values(clip.feedback)) assert.ok(one.includes(context.videoRatingPilot.escape(why)),why);
   assert.match(one,/Some answers differ/);assert.equal((one.match(/class="wrong"/g)||[]).length,1);
+  assert.doesNotMatch(one,/<table/);assert.match(one,/✓ Match/);assert.match(one,/✗ Mismatch/);
+  assert.equal((one.match(/You answered:/g)||[]).length,4);assert.equal((one.match(/Correct answer:/g)||[]).length,4);
   assert.match(one,/Space was recorded 2 times, first at 1\.2 s\. In the videos, press Space as soon as you notice captions or subtitles/);
   assert.doesNotMatch(one,/D press|D was/);
   const second=ready.clips.find(c=>c.clip_id===ready.practice_ids[1]);
@@ -296,7 +308,7 @@ test('consent comes first, renders the protocol 79011 text word for word, and th
 
 test('no participant-visible page outside the consent text mentions pay', () => {
   const {context,added}=runtime('?PROLIFIC_PID=person');
-  const timeline=Array.from(context.videoRatingPilotTimeline(study,studyLists,new URLSearchParams('?PROLIFIC_PID=person')));
+  const timeline=Array.from(context.videoRatingPilotTimeline(study,studyLists,new URLSearchParams('?PROLIFIC_PID=person'))).flatMap(n=>n.timeline || [n]);
   const shown=[];
   for (const lastTrial of [{media_error:null,practice_correct:false,presence:{captions:true},notice_times:[1],distracting_times:[2]},
     {media_error:null,practice_correct:true,presence:{},notice_times:[],distracting_times:[]},
@@ -372,4 +384,35 @@ test('session frame is one 16:9 size chosen from the viewport, never below the m
     assert.ok(width>=480 && width<=656 && width%16===0,`${w}x${h}: ${width}`);
     assert.ok(width===480 || (width<=w-520 && width*9/16<=h-220),`${w}x${h}: ${width} exceeds the window`);
   }
+});
+
+
+test('step timer counts elapsed wall time, excludes paused media time, and expires once', () => {
+  let now=0, tick, expired=0;const shown=[];
+  const context=vm.createContext({Date:{now:()=>now},setInterval:fn=>{tick=fn;return 1;},clearInterval:()=>{}});
+  vm.runInContext(fs.readFileSync(path.join(dir,'helpers.js'),'utf8'),context);
+  const timer=context.videoRatingPilotTimer(60,n=>shown.push(n),()=>expired++);
+  timer.resume();now=15000;tick();assert.equal(shown.at(-1),45);
+  timer.pause();now=315000;tick();assert.equal(expired,0);
+  timer.resume();now=359999;tick();assert.equal(shown.at(-1),1);
+  now=360000;tick();tick();timer.resume();assert.equal(expired,1);
+  const stopped=context.videoRatingPilotTimer(30,()=>{},()=>expired++);
+  stopped.resume();stopped.stop();now+=90000;tick();assert.equal(expired,1);
+});
+
+test('session records three timed-out videos across stages and holds the timeline without completion', () => {
+  const {context,added}=runtime();let synced=0,finished=0;const records=[];
+  context.jsPsych.data.write=d=>records.push(d);context.jsPsych.data.addDataToLastTrial=d=>Object.assign(records.at(-1),d);context.jsPsych.finishTrial=()=>finished++;
+  context.window.dataSync=()=>synced++;
+  const session=context.videoRatingPilotSession(context.jsPsych);
+  session.video({video_timeout_step:null});assert.equal(added.timed_out_video_count,0);
+  session.video({video_timeout_step:'ready'});session.video({video_timeout_step:'presence'});
+  assert.equal(added.timed_out_video_count,2);assert.equal(added.ended_early,false);
+  session.video({video_timeout_step:'annotation_logos'});
+  assert.equal(added.timed_out_video_count,3);assert.equal(added.ended_early,true);
+  assert.equal(added.early_end_reason,'video_timeout_limit');
+  const display={innerHTML:''};session.end(display,added.early_end_reason);
+  assert.equal(synced,1);assert.equal(finished,0);assert.match(display.innerHTML,/return.*Prolific/);
+  assert.equal(records.at(-1).trial_id,'inactivity_end');assert.equal(records.at(-1).early_end_reason,'video_timeout_limit');
+  session.end(display,'instructions_timeout');assert.equal(synced,1,'ending is idempotent');
 });

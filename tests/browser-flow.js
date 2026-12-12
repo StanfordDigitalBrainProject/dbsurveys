@@ -15,7 +15,7 @@ async function runVideoRatingBrowserTests() {
   const start=url=>{result=null;plugin.trial(display,{heading:'Browser verification',video_url:new URL(url,videoRatingPilotAssetBase).href});};
   const key=(code,repeat=false)=>document.dispatchEvent(new KeyboardEvent('keydown',{code,key:code==='Space'?' ':'d',repeat,bubbles:true,cancelable:true}));
   const play=async(presses=[])=>{
-    q('.play').click();
+    await until(()=>!q('.play').disabled);q('.play').click();
     for(const [code,time] of presses){await until(()=>q('video').currentTime>=time);key(code);}
     await until(()=>!q('.presence').hidden);
   };
@@ -51,7 +51,7 @@ async function runVideoRatingBrowserTests() {
   assert(q('.presence').hidden,'questions are hidden until full playback');
   assert(!q('.key-reminder').hidden && q('.key-notice').textContent.includes('Space') && q('.key-notice').textContent.includes('captions') && !q('.key-notice').textContent.includes('logo') && q('.key-distracting').textContent.includes('D'),'a key reminder under the video ties Space to captions only before playback');
   key('Space');key('KeyD');
-  q('.play').click();await until(()=>q('video').currentTime>=1.2);
+  await until(()=>!q('.play').disabled);q('.play').click();await until(()=>q('video').currentTime>=1.2);
   const pausedBefore=q('video').paused;key('Space');
   assert(!pausedBefore && !q('video').paused,'Space never pauses playback');
   assert(q('.key-notice').classList.contains('pressed'),'Space gives a visible acknowledgement');
@@ -109,4 +109,115 @@ async function runVideoRatingBrowserTests() {
   await until(()=>!q('.error').hidden);q('.skip').click();
   assert(result.media_error && Object.keys(result.presence).length===4 && Object.values(result.presence).every(v=>v===null) && result.boxes.length===0,'failed media never becomes an absence answer');
   return {assertions,annotated};
+}
+
+async function runVideoRatingTimeoutBrowserTests() {
+  const assertions=[], assert=(ok,message)=>{if(!ok)throw Error(message);assertions.push(message);};
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const until=async fn=>{const start=performance.now();while(!fn()){if(performance.now()-start>20000)throw Error('Timed out');await wait(25);}};
+  const originalNow=Date.now, originalLimits={...videoRatingPilotLimits};let offset=0;
+  Date.now=()=>originalNow()+offset;
+  const advance=async ms=>{offset+=ms;await wait(300);};
+  let display=document.createElement('div'),result=null;
+  document.body.replaceChildren(display);
+  const q=s=>display.querySelector(s);
+  const start=async()=>{
+    result=null;new jsPsychVideoRating({finishTrial:d=>result=d}).trial(display,{heading:'Timeout verification',prompt:'Watch the clip.',video_url:new URL('media/caption.mp4',videoRatingPilotAssetBase).href});
+    await until(()=>!q('.play').disabled);
+  };
+  const play=async()=>{q('.play').click();await until(()=>!q('.presence').hidden);};
+  const answer=category=>{
+    for(const c of ['captions','other_text','logos','scene_text'])q(`input[name="${c}"][value="${c===category?'yes':'no'}"]`).click();
+    q('.presence button').click();
+  };
+  try {
+    await start();assert(/30 s left/.test(q('.step-countdown').textContent),'ready video shows a 30 second countdown');
+    q('video').dispatchEvent(new Event('waiting'));await advance(120000);
+    assert(result===null,'buffering does not consume the Play allowance');
+    q('video').dispatchEvent(new Event('canplay'));await advance(31000);
+    assert(result.video_timeout_step==='ready' && Object.values(result.presence).every(v=>v===null),'Play timeout records unknown answers and skips the video');
+    await start();await play();
+    q('input[name="captions"][value="yes"]').click();q('input[name="scene_text"][value="no"]').click();await advance(61000);
+    assert(result.video_timeout_step==='presence' && result.presence.captions===true && result.presence.scene_text===false && result.presence.logos===null,'question timeout preserves partial answers');
+    for(const category of ['captions','other_text','logos']) {
+      await start();await play();answer(category);await until(()=>!q('.drawing').hidden);
+      q('video').dispatchEvent(new Event('seeking'));await advance(120000);
+      assert(result===null,'annotation seeking time is excluded for '+category);
+      q('video').dispatchEvent(new Event('seeked'));
+      const drawing=q('.drawing'),r=drawing.getBoundingClientRect();drawing.setPointerCapture=()=>{};
+      for(const [type,x,y] of [['pointerdown',.1,.1],['pointermove',.4,.4],['pointerup',.4,.4]])drawing.dispatchEvent(new PointerEvent(type,{button:0,pointerId:1,clientX:r.left+x*r.width,clientY:r.top+y*r.height}));
+      if(category!=='logos')q('input[name="distraction"][value="3"]').click();await advance(61000);
+      assert(result.video_timeout_step==='annotation_'+category && result.boxes.length===1 && result.boxes[0].category===category && result.distraction[category]===(category==='logos'?null:3),'annotation timeout preserves boxes and rating for '+category);
+    }
+    // Media errors have no running clock, even after an arbitrarily long wait.
+    result=null;new jsPsychVideoRating({finishTrial:d=>result=d}).trial(display,{heading:'Error',video_url:new URL('media/missing.mp4',videoRatingPilotAssetBase).href});
+    await until(()=>!q('.error').hidden);await advance(900000);
+    assert(result===null,'media error time never causes inactivity');q('.skip').click();
+    assert(result.video_timeout_step===null,'media errors do not count as timed-out videos');
+
+    const pool=await (await fetch(new URL('pool.json',videoRatingPilotAssetBase))).json();
+    const lists=await (await fetch(new URL('lists.json',videoRatingPilotAssetBase))).json();
+    pool.base_url=videoRatingPilotAssetBase;
+    const originalSync=window.dataSync;let uploads=[],completions=0;
+    window.dataSync=()=>uploads.push(jsPsych.data.get().values());
+    const fresh=()=>{jsPsych=initJsPsych({on_finish:()=>completions++});display=jsPsych.getDisplayElement();return videoRatingPilotTimeline(pool,lists,new URLSearchParams());};
+    // Use the actual timeline nodes and hooks, including keyboard instruction navigation.
+    for(const reason of ['consent','instructions','practice_feedback','test_intro','credits']) {
+      const timeline=fresh();
+      const nodes=timeline.flatMap(n=>n.timeline || [n]);
+      const id=reason==='instructions'?'instructions':reason;
+      const node=nodes.find(n=>n.data?.trial_id===id);
+      const seed={type:jsPsychCallFunction,func:()=>{},data:{presence:{captions:true,other_text:true,logos:false,scene_text:false},notice_times:[1],distracting_times:[],practice_correct:false}};
+      jsPsych.run(reason==='practice_feedback'?[seed,node]:[node]);display=jsPsych.getDisplayElement();
+      await until(()=>q('.screen-warning'));
+      if(reason==='instructions') {
+        await advance(100000);q('#jspsych-instructions-next').click();await wait(50);await advance(91000);
+        assert(!q('.inactivity-end'),'each instruction page receives its own allowance');
+      } else await advance(((reason==='consent'?300:120)-29)*1000);
+      assert(!q('.screen-warning').hidden && /29 s left/.test(q('.screen-warning').textContent),'last-30-seconds warning on '+reason);
+      const uploaded=uploads.length;await advance(31000);await until(()=>q('.inactivity-end'));
+      if(reason==='consent') assert(completions===0 && uploads.length===uploaded && !jsPsych.data.get().values().some(d=>d.trial_id==='inactivity_end'),'consent timeout records and uploads nothing');
+      else assert(completions===0 && uploads.at(-1).at(-1).early_end_reason===reason+'_timeout' && uploads.at(-1).at(-1).trial_id==='inactivity_end','screen timeout uploads partial data without completing: '+reason);
+      q('button')?.click();await wait(20);assert(q('.inactivity-end'),'ended page has no route to completion');
+    }
+    // Two practices and a test video share one strike count; feedback is skipped.
+    const timeline=fresh();videoRatingPilotLimits.play=.1;
+    const chosen=[];let practice=0,test=0;
+    for(let i=0;i<timeline.length;i++)if(timeline[i].type===jsPsychVideoRating) {
+      if(timeline[i].data.exp_stage==='practice' && practice++<2){chosen.push(timeline[i],timeline[i+1],timeline[i+2]);}
+      else if(timeline[i].data.exp_stage==='test' && test++<1)chosen.push(timeline[i],timeline[i+1]);
+    }
+    jsPsych.run(chosen);display=jsPsych.getDisplayElement();await until(()=>q('.inactivity-end'));
+    const ended=uploads.at(-1),videos=ended.filter(d=>d.trial_id==='video_rating');
+    assert(videos.length===3 && !ended.some(d=>d.trial_id==='practice_feedback') && videos.every(d=>d.video_timeout_step==='ready') && ended.at(-1).timed_out_video_count===3,'three strikes across practice and test end the session');
+    assert(ended.at(-1).early_end_reason==='video_timeout_limit' && completions===0,'three strikes never invoke the deployment completion callback');
+    const normal=fresh().find(n=>n.data?.trial_id==='end');jsPsych.run([normal]);display=jsPsych.getDisplayElement();
+    await until(()=>q('.screen-warning'));await advance(61000);await until(()=>completions===1);
+    assert(jsPsych.data.get().last(1).values()[0].auto_submitted===true,'Finish submits automatically after 60 seconds');
+    window.dataSync=originalSync;
+    return {assertions};
+  } finally {Date.now=originalNow;Object.assign(videoRatingPilotLimits,originalLimits);}
+}
+
+async function runVideoRatingFeedbackBrowserTests() {
+  const pool=await (await fetch(new URL('study/pool.json',videoRatingPilotAssetBase))).json();
+  const lists=await (await fetch(new URL('study/lists.json',videoRatingPilotAssetBase))).json();
+  const assertions=[];
+  for(let i=0;i<pool.practice_ids.length;i++) {
+    jsPsych=initJsPsych();
+    const feedback=videoRatingPilotTimeline(pool,lists,new URLSearchParams()).flatMap(n=>n.timeline||[n]).filter(n=>n.data?.trial_id==='practice_feedback')[i];
+    const clip=pool.clips.find(c=>c.clip_id===pool.practice_ids[i]);
+    const data={presence:{...clip.expected_presence,logos:!clip.expected_presence.logos},practice_correct:false,notice_times:[1.23,2.5],distracting_times:[.5]};
+    jsPsych.run([{type:jsPsychCallFunction,func:()=>{},data},feedback]);
+    await new Promise(r=>setTimeout(r,50));
+    const cards=[...document.querySelectorAll('.feedback-answers article')];
+    if(cards.length!==4 || document.querySelector('.practice-feedback table'))throw Error('Feedback must have four cards');
+    if(!cards.some(c=>c.textContent.includes('✗ Mismatch')) || !cards.some(c=>c.textContent.includes('✓ Match')))throw Error('Matches need words and symbols');
+    if(!cards.every(c=>c.textContent.includes('You answered:') && c.textContent.includes('Correct answer:') && getComputedStyle(c).textAlign==='left' && parseFloat(getComputedStyle(c).fontSize)>=17))throw Error('Feedback answers must be readable and left aligned');
+    const warning=document.querySelector('.screen-warning');warning.hidden=false;warning.textContent='29 s left — continue or the study will end.';
+    for(const el of [document.scrollingElement,document.querySelector('.jspsych-content-wrapper')])if(el && (el.scrollHeight>el.clientHeight+1 || el.scrollWidth>el.clientWidth+1))throw Error('Practice '+(i+1)+' scrolls at '+innerWidth+' × '+innerHeight);
+    assertions.push('Practice '+(i+1)+' has readable mixed feedback and no scroll, including its warning');
+    document.querySelector('#jspsych-html-button-response-button-0 button').click();
+  }
+  return {assertions};
 }

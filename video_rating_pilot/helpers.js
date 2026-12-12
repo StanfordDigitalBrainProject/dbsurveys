@@ -23,3 +23,31 @@ var videoRatingPilot = {
     return window.innerWidth >= minimum.width && window.innerHeight >= minimum.height && window.matchMedia('(any-pointer: fine)').matches;
   }
 };
+
+// All inactivity policy values are seconds, except the video count.
+var videoRatingPilotLimits = {
+  play:30, questions:60, annotation:60, consent:300, screen:120,
+  finish:60, warning:30, timedOutVideos:3
+};
+
+// Use elapsed time rather than interval counts: background tabs can throttle ticks.
+// A paused clock excludes loading, buffering, seeking and media errors.
+function videoRatingPilotTimer(seconds, render, expire) {
+  var remaining=seconds*1000, since=null, stopped=false;
+  function tick() {
+    if(stopped) return;
+    if(since!==null) {
+      var now=Date.now(); remaining-=now-since; since=now;
+    }
+    render(Math.max(0,Math.ceil(remaining/1000)),since===null);
+    if(remaining<=0) {stop(); expire();}
+  }
+  var interval=setInterval(tick,250);
+  function stop(){stopped=true; since=null; clearInterval(interval);}
+  render(seconds,true);
+  return {
+    resume:function(){if(!stopped && since===null){since=Date.now();tick();}},
+    pause:function(){if(!stopped){tick();since=null;}},
+    stop:stop
+  };
+}
