@@ -183,3 +183,7 @@ A Prolific study made by hand cannot point at the battery: the serve page resolv
 ## Synthetic media provenance
 
 `media/caption.mp4` and `media/no-caption.mp4` are original four-second, silent FFmpeg test-pattern animations (640×360, 24 fps, H.264/YUV420p, fast-start) used only by the fixture and the browser tests. The captioned one adds “The colors are moving.” after one second. Both contain a technical timecode, which counts as other added text; neither has a logo. They and `media/example-fixture.jpg`, a frame of the captioned one, are dedicated to [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+## Offline overlay validation analysis
+
+Use `python3 -m analysis --export /private/study-export --label-key /private/label-key.csv --out /private/results` after collection. The standard-library Python package supports dbdeploy exports and Experiment Factory result JSON, audits exclusions and repeats, and writes CSV tables plus a readable report. Keep all inputs and generated results outside this public repository. See [analysis/README.md](analysis/README.md) for the mapping, majority rule, confidence intervals, quality indicators, unmeasurable labels and synthetic test command. The experiment itself is unchanged.
