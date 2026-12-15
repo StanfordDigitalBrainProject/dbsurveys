@@ -1,7 +1,7 @@
-import {generateTrials,score,defaults} from './core.mjs';
+import {generateTrials,planSession,score,defaults} from './core.mjs';
 const q=s=>document.querySelector(s),video=q('video');
 const params=new URLSearchParams(location.search), results=[];
-let trials=[],index=0,phase='loading',clock=null,response={},started=null,playback=null;
+let trials=[],index=0,phase='loading',clock=null,response={},started=null,playback=null,session=null;
 const config={...defaults};
 function message(text){q('#message').textContent=text;}
 function timer(seconds,expire){
@@ -17,7 +17,7 @@ function complete(kind){
  message(trial.practice ? `Practice: ${scored.unscorable?'not scored':scored.correct?'correct':'incorrect'}. ${trial.present?'Press Space while the target is visible, then click inside it.':'The target was absent.'}` : 'Response recorded.');
 }
 function loadTrial(){
- if(index>=trials.length){phase='finished';video.hidden=true;q('#next').hidden=true;q('#download').hidden=false;q('#cue').textContent='Demo complete';q('#timer').textContent='';message('Download the trial and response data as JSON.');return;}
+ if(index>=trials.length){phase='finished';video.hidden=true;q('#next').hidden=true;q('#download').hidden=false;q('#cue').textContent='Demo complete';q('#timer').textContent='';message(`${session.main.length?'':'Practice-only demo: too few trials for a separate main block. '}Download the trial and response data as JSON.`);return;}
  const trial=trials[index];phase='ready';response={};started=performance.now();playback=null;
  q('#progress').textContent=`${trial.practice?'Practice':'Trial'} ${index+1} / ${trials.length}`;q('#cue').textContent=trial.label;
  q('#next').hidden=true;q('#absent').hidden=true;q('#play').hidden=false;q('#play').disabled=true;
@@ -49,7 +49,7 @@ video.onended=()=>{if(phase!=='watch')return;phase='absent';q('#absent').hidden=
 q('#absent').onclick=()=>{if(phase==='absent')complete('absent');};
 q('#next').onclick=()=>{index++;loadTrial();};
 q('#download').onclick=()=>{
- const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:1,annotationUrl,results},null,2)],{type:'application/json'}));
+ const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:1,annotationUrl,seed:session.seed,results},null,2)],{type:'application/json'}));
  const a=document.createElement('a');a.href=url;a.download='visual-search-results.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 let annotationUrl;
@@ -61,7 +61,6 @@ try {
  for(const clip of annotation.clips)clip.media=new URL(clip.media,annotationUrl).href;
  const generated=generateTrials(annotation,config);
  if(!generated.length)throw Error('No eligible targets; check visibility and generic-label settings.');
- // One present and, when available, one absent practice; then the generated block.
- const practice=[generated.find(t=>t.present),generated.find(t=>!t.present)].filter(Boolean).map(t=>({...t,practice:true}));
- trials=[...practice,...generated.map(t=>({...t,practice:false}))];loadTrial();
+ session=planSession(generated,params.has('seed')?Number(params.get('seed')):crypto.getRandomValues(new Uint32Array(1))[0]);
+ trials=[...session.practice,...session.main];loadTrial();
 } catch(error){phase='error';message(`Cannot start: ${error.message}`);}
