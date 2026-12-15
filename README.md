@@ -43,6 +43,7 @@ scripts/build-study-pool.js # study manifest + private group file and label key
 scripts/build-lists.js      # seeded set generation with per-group counts; no dependencies
 tests/video_rating_pilot.test.js # Node behavioral tests
 tests/browser-flow.js      # browser interaction/data assertions
+visual_search_prototype/   # separate local annotated-object search demo; see its README.md
 ```
 
 The deploy template loads the jsPsych assets in `config.json`, constructs its instance, calls `video_rating_pilot_init()` and runs `video_rating_pilot_experiment`. The first trial checks the window, loads and validates the manifest and set files named in `stimuli.js`, then appends the timeline. Loading failures offer Retry. Files resolve relative to `stimuli.js`, including on battery pages.
