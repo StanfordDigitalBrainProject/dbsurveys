@@ -235,14 +235,16 @@ async function runVideoRatingExampleBrowserTests() {
     const images=[...document.querySelectorAll('.examples img')];
     const bounds=images.map(image=>image.getBoundingClientRect());
     const paired=images.length===2;
-    if(innerWidth>=1280 && bounds.some(b=>b.width<(paired?500:650)))throw Error('Instruction examples must use the available width');
+    if(bounds.some(b=>b.width<(paired?256:400)-1))throw Error('Examples must be no smaller than the earlier 400 px single and 256 px paired sizes');
+    if(innerWidth>=1280 && innerHeight>=720 && bounds.some(b=>b.width<(paired?500:650)))throw Error('Instruction examples must use the available width');
     if(paired && (Math.abs(bounds[0].width-bounds[1].width)>1 || Math.abs(bounds[0].top-bounds[1].top)>1 || bounds[0].right>bounds[1].left))throw Error('Paired examples must be equally large and side by side');
     if(bounds.some(b=>Math.abs(b.width/b.height-16/9)>.01) || images.some(image=>getComputedStyle(image).objectFit!=='contain'))throw Error('Examples must preserve the picture aspect ratio');
     const text=document.querySelector('.definition-body > div').getBoundingClientRect();
-    if(bounds.some(b=>b.top<text.bottom))throw Error('Examples must sit below the definition text');
+    const below=bounds.every(b=>b.top>=text.bottom), beside=!paired && innerHeight<575 && bounds.every(b=>b.left>=text.right);
+    if(!below && !beside)throw Error('Examples must sit below the definition text, or beside it for a single example on a short window');
     const warning=document.querySelector('.screen-warning');warning.hidden=false;warning.textContent='29 s left — continue or the study will end.';
     for(const el of [document.scrollingElement,document.querySelector('.jspsych-content-wrapper')])if(el.scrollHeight>el.clientHeight+1 || el.scrollWidth>el.clientWidth+1)throw Error('Instruction '+(i+1)+' scrolls at '+innerWidth+' × '+innerHeight);
-    assertions.push('Instruction '+(i+1)+' has large, undistorted examples below readable text without scrolling');
+    assertions.push('Instruction '+(i+1)+' has large, undistorted examples '+(below?'below':'beside')+' readable text without scrolling');
     document.querySelector('#jspsych-instructions-next').click();
   }
   return {assertions};
