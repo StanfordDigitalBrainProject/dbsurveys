@@ -33,7 +33,7 @@ Open design choices/defaults (edit `defaults` in `core.mjs` or `settings` in the
 | Spatial tolerance | 0.025 of each picture dimension beyond the box. No temporal grace. |
 | Absent share | 0.25 of generated trials; demo inputs override to 0.5 so absent trials appear in tiny sets. Rounded count = present × share / (1 − share), so small sets can differ. Practice trials are taken from this set, not added to it. |
 | Generic labels | object, food piece, person, container; configurable replacement list. |
-| Identity merge | Only explicit reviewed `stableId`s join objects across cuts; objects without one stay separate targets. `cli.mjs suggest` proposes joins (same label, unique best box IoU >= 0.25) for a person to review. |
+| Identity merge | Only explicit reviewed `stableId`s join objects across cuts; objects without one stay separate targets. `cli.mjs suggest` proposes joins (same label, mutual unique best box IoU >= 0.25) for a person to review. |
 | Early onset (`minOnset`) | 0.5 s. Targets first visible earlier are skipped, so a press at clip start cannot score as a detection. |
 | Near-continuous visibility (`maxVisibleShare`) | 0.9 of the clip. Catches always-on objects whose masks drop out for a few frames. |
 | Clip repetition | Every trial for a clip replays the same clip, so later trials of a clip may partly measure memory. Not yet controlled; options include one target per clip per participant or counterbalancing across participants. |

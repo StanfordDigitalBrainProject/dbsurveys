@@ -58,8 +58,7 @@ try {
  const fetched=await fetch(annotationUrl);if(!fetched.ok)throw Error(`HTTP ${fetched.status}`);
  const annotation=await fetched.json();
  if(annotation.settings)Object.assign(config,annotation.settings);
- for(const clip of annotation.clips)clip.media=new URL(clip.media,annotationUrl).href;
- const generated=generateTrials(annotation,config);
+ const generated=generateTrials(annotation,config).map(t=>({...t,media:new URL(t.media,annotationUrl).href}));
  if(!generated.length)throw Error('No eligible targets; check visibility and generic-label settings.');
  session=planSession(generated,params.has('seed')?Number(params.get('seed')):crypto.getRandomValues(new Uint32Array(1))[0]);
  trials=[...session.practice,...session.main];loadTrial();

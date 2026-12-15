@@ -13,13 +13,19 @@ export function union(intervals) {
 export function validateAnnotation(annotation) {
  const fail=(where,problem)=>{throw Error(`Invalid annotation: ${where}: ${problem}`);};
  if(!Array.isArray(annotation?.clips)) fail('file','clips must be an array');
+ const clipIds=new Set();
  for(const clip of annotation.clips) {
   const at=`clip ${clip.id}`;
+  if(clipIds.has(clip.id)) fail(at,'clip IDs must be unique');
+  clipIds.add(clip.id);
+  if(typeof clip.media!=='string' || !clip.media) fail(at,'media must be a nonempty URL string');
   if(!(clip.duration>0)) fail(at,'duration must be a positive number');
   if(!Array.isArray(clip.segments) || !clip.segments.length) fail(at,'segments must be a nonempty array');
-  const segments=[...clip.segments].sort((a,b)=>a.start-b.start), stable=new Map();
+  const segments=[...clip.segments].sort((a,b)=>a.start-b.start), stable=new Map(), segmentIds=new Set();
   segments.forEach((segment,i)=>{
    const where=`${at} segment ${segment.id}`, expected=i?segments[i-1].end:0;
+   if(segmentIds.has(segment.id)) fail(where,'segment IDs must be unique within a clip');
+   segmentIds.add(segment.id);
    if(Math.abs(segment.start-expected)>epsilon) fail(where,`starts at ${segment.start}, expected ${expected}; segments must cover the clip without gaps or overlap`);
    if(!(segment.end>segment.start)) fail(where,'end must be after start');
    if(!Array.isArray(segment.objects)) fail(where,'objects must be an array');
@@ -75,16 +81,24 @@ function iou(a,b) {
 // Offline review aid only: proposes stableId joins for objects without one; never used to build trials.
 export function suggestJoins(clip,{minIoU=.25}={}) {
  const chains=[];
+ const best=(candidates,score)=>{
+  const ranked=candidates.map(item=>({item,overlap:score(item)})).sort((a,b)=>b.overlap-a.overlap);
+  return ranked[0]?.overlap>=minIoU && (!ranked[1] || ranked[0].overlap>ranked[1].overlap) ? ranked[0] : null;
+ };
  for(const segment of sortedSegments(clip)) {
-  const used=new Set();
-  for(const object of segment.objects) {
-   if(object.stableId!==undefined) continue;
-   const label=labelKey(object.label), regions=[...object.regions].sort((a,b)=>a.start-b.start);
-   const ranked=chains.filter(c=>!used.has(c) && c.label===label).map(c=>({c,overlap:iou(c.box,regions[0]?.box)})).sort((a,b)=>b.overlap-a.overlap);
-   let chain=ranked[0]?.overlap>=minIoU && (!ranked[1] || ranked[0].overlap>ranked[1].overlap) ? ranked[0].c : null;
-   if(chain) chain.overlaps.push(ranked[0].overlap); else {chain={label,sources:[],overlaps:[]};chains.push(chain);}
-   used.add(chain);chain.sources.push({segment:segment.id,id:object.id});chain.box=regions.at(-1)?.box;
-  }
+  const objects=segment.objects.filter(o=>o.stableId===undefined).map(object=>{
+   const regions=[...object.regions].sort((a,b)=>a.start-b.start);
+   return {object,label:labelKey(object.label),first:regions[0]?.box,last:regions.at(-1)?.box};
+  });
+  const matches=objects.map(o=>{
+   const match=best(chains.filter(c=>c.label===o.label),c=>iou(c.box,o.first));
+   return match && best(objects.filter(x=>x.label===o.label),x=>iou(match.item.box,x.first))?.item===o ? match : null;
+  });
+  objects.forEach((o,i)=>{
+   let chain=matches[i]?.item;
+   if(chain) chain.overlaps.push(matches[i].overlap); else {chain={label:o.label,sources:[],overlaps:[]};chains.push(chain);}
+   chain.sources.push({segment:segment.id,id:o.object.id});chain.box=o.last;
+  });
  }
  return chains.filter(c=>c.sources.length>1).map(({label,sources,overlaps})=>({clipId:clip.id,label,sources,overlaps}));
 }
