@@ -1,0 +1,14 @@
+{
+ "version":1,
+ "settings":{"absentShare":0.5},
+ "clips":[{
+  "id":"cc0-caption", "media":"../video_rating_pilot/media/caption.mp4", "duration":4,
+  "approximate":true,
+  "provenance":"Hand-inspected at approximately 0.46, 1.46, 2.46 and 3.46 seconds; approximate caption bounds/onset. CC0 test animation; see ../video_rating_pilot/CREDITS.md.",
+  "absentLabels":["white circle"],
+  "segments":[{"id":"whole","start":0,"end":4,"objects":[{
+   "id":"caption", "stableId":"caption", "label":"subtitle text",
+   "visibility":[[1,4]],"regions":[{"start":1,"end":4,"box":[0.27,0.81,0.46,0.12]}]
+  }]}]
+ }]
+}
