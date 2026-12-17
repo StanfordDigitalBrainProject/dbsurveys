@@ -6,31 +6,35 @@
   {
    "list_id": "list-01",
    "trial_ids": [
-    "t03",
-    "t06",
-    "t05",
-    "attention-1",
-    "t04",
-    "t07",
     "t02",
+    "t07",
+    "t10",
+    "t09",
     "attention-2",
+    "t05",
+    "t06",
+    "t01",
+    "attention-1",
+    "t03",
     "t08",
-    "t01"
+    "t04"
    ]
   },
   {
    "list_id": "list-02",
    "trial_ids": [
-    "t06",
     "t02",
+    "t03",
+    "t10",
     "t07",
-    "attention-2",
+    "attention-1",
     "t08",
+    "t09",
+    "t04",
+    "attention-2",
     "t05",
     "t01",
-    "attention-1",
-    "t04",
-    "t03"
+    "t06"
    ]
   }
  ]

@@ -9,28 +9,12 @@
    "trial_id": "example-1",
    "video_url": "clips/example-1.mp4",
    "expected_response": "boundary",
-   "segments": [
-    {
-     "video": "9001/v09",
-     "start": 1.5,
-     "end": 4.5
-    }
-   ],
-   "clip_duration": 3.0,
    "caption": "The pattern changes colour completely: synthetic stand-in for an event boundary."
   },
   {
    "trial_id": "example-2",
    "video_url": "clips/example-2.mp4",
    "expected_response": "no_boundary",
-   "segments": [
-    {
-     "video": "9001/v08",
-     "start": 0.0,
-     "end": 3.0
-    }
-   ],
-   "clip_duration": 3.0,
    "caption": "The same pattern keeps moving: synthetic stand-in for no event boundary."
   }
  ],
@@ -39,61 +23,24 @@
    "trial_id": "practice-1",
    "video_url": "clips/practice-1.mp4",
    "expected_response": "boundary",
-   "segments": [
-    {
-     "video": "9001/v09",
-     "start": 1.0,
-     "end": 4.0
-    }
-   ],
-   "clip_duration": 3.0,
    "feedback": "The colour changes at once, standing in for a new activity."
   },
   {
    "trial_id": "practice-2",
    "video_url": "clips/practice-2.mp4",
    "expected_response": "no_boundary",
-   "segments": [
-    {
-     "video": "9001/v08",
-     "start": 2.0,
-     "end": 5.0
-    }
-   ],
-   "clip_duration": 3.0,
    "feedback": "The same pattern continues the whole time."
   },
   {
    "trial_id": "practice-3",
    "video_url": "clips/practice-3.mp4",
    "expected_response": "boundary",
-   "segments": [
-    {
-     "video": "9001/v08",
-     "start": 0.0,
-     "end": 1.5
-    },
-    {
-     "video": "9001/v09",
-     "start": 4.0,
-     "end": 5.5
-    }
-   ],
-   "clip_duration": 3.0,
    "feedback": "Two different patterns are joined, standing in for a new situation."
   },
   {
    "trial_id": "practice-4",
    "video_url": "clips/practice-4.mp4",
    "expected_response": "no_boundary",
-   "segments": [
-    {
-     "video": "9001/v08",
-     "start": 3.0,
-     "end": 6.0
-    }
-   ],
-   "clip_duration": 3.0,
    "feedback": "Nothing new begins."
   }
  ],
@@ -101,235 +48,54 @@
   {
    "trial_id": "attention-1",
    "video_url": "clips/attention-1.mp4",
-   "expected_response": "boundary",
-   "segments": [
-    {
-     "video": "9001/v08",
-     "start": 0.0,
-     "end": 1.5
-    },
-    {
-     "video": "9001/v09",
-     "start": 0.0,
-     "end": 1.5
-    }
-   ],
-   "clip_duration": 3.0
+   "expected_response": "boundary"
   },
   {
    "trial_id": "attention-2",
    "video_url": "clips/attention-2.mp4",
-   "expected_response": "no_boundary",
-   "segments": [
-    {
-     "video": "9001/v09",
-     "start": 3.5,
-     "end": 6.0
-    }
-   ],
-   "clip_duration": 2.5
+   "expected_response": "no_boundary"
   }
  ],
  "trials": [
   {
    "trial_id": "t01",
-   "video_url": "clips/t01.mp4",
-   "source": "foil",
-   "block": "9001",
-   "video": "v03",
-   "candidate_frame": 157,
-   "candidate_time": 6.28,
-   "context_seconds": 1.5,
-   "clip_start": 4.78,
-   "clip_end": 7.78,
-   "fps": 25.0,
-   "video_duration": 8.0,
-   "video_has_cuts": true,
-   "video_cut_count": 2,
-   "cut_index": null,
-   "time_since_previous_cut": 2.28,
-   "time_to_next_cut": null,
-   "segment_before": 2.28,
-   "segment_after": 1.72,
-   "nearest_cut_distance": 2.28,
-   "cuts_in_window": 0,
-   "proposal_id": null,
-   "proposal_score": null
+   "video_url": "clips/t01.mp4"
   },
   {
    "trial_id": "t02",
-   "video_url": "clips/t02.mp4",
-   "source": "pixel_cut",
-   "block": "9001",
-   "video": "v02",
-   "candidate_frame": 90,
-   "candidate_time": 3.0,
-   "context_seconds": 1.5,
-   "clip_start": 1.5,
-   "clip_end": 4.5,
-   "fps": 30.0,
-   "video_duration": 6.0,
-   "video_has_cuts": true,
-   "video_cut_count": 1,
-   "cut_index": 1,
-   "time_since_previous_cut": null,
-   "time_to_next_cut": null,
-   "segment_before": 3.0,
-   "segment_after": 3.0,
-   "nearest_cut_distance": 0.0,
-   "cuts_in_window": 1,
-   "proposal_id": null,
-   "proposal_score": null
+   "video_url": "clips/t02.mp4"
   },
   {
    "trial_id": "t03",
-   "video_url": "clips/t03.mp4",
-   "source": "pixel_cut",
-   "block": "9001",
-   "video": "v01",
-   "candidate_frame": 50,
-   "candidate_time": 2.0,
-   "context_seconds": 1.5,
-   "clip_start": 0.5,
-   "clip_end": 3.5,
-   "fps": 25.0,
-   "video_duration": 8.0,
-   "video_has_cuts": true,
-   "video_cut_count": 2,
-   "cut_index": 1,
-   "time_since_previous_cut": null,
-   "time_to_next_cut": 3.0,
-   "segment_before": 2.0,
-   "segment_after": 3.0,
-   "nearest_cut_distance": 0.0,
-   "cuts_in_window": 1,
-   "proposal_id": null,
-   "proposal_score": null
+   "video_url": "clips/t03.mp4"
   },
   {
    "trial_id": "t04",
-   "video_url": "clips/t04.mp4",
-   "source": "foil",
-   "block": "9001",
-   "video": "v07",
-   "candidate_frame": 99,
-   "candidate_time": 3.96,
-   "context_seconds": 1.5,
-   "clip_start": 2.46,
-   "clip_end": 5.46,
-   "fps": 25.0,
-   "video_duration": 8.0,
-   "video_has_cuts": true,
-   "video_cut_count": 1,
-   "cut_index": null,
-   "time_since_previous_cut": null,
-   "time_to_next_cut": 2.84,
-   "segment_before": 3.96,
-   "segment_after": 2.84,
-   "nearest_cut_distance": 2.84,
-   "cuts_in_window": 0,
-   "proposal_id": null,
-   "proposal_score": null
+   "video_url": "clips/t04.mp4"
   },
   {
    "trial_id": "t05",
-   "video_url": "clips/t05.mp4",
-   "source": "foil",
-   "block": "9001",
-   "video": "v04",
-   "candidate_frame": 158,
-   "candidate_time": 6.32,
-   "context_seconds": 1.5,
-   "clip_start": 4.82,
-   "clip_end": 7.82,
-   "fps": 25.0,
-   "video_duration": 8.0,
-   "video_has_cuts": false,
-   "video_cut_count": 0,
-   "cut_index": null,
-   "time_since_previous_cut": null,
-   "time_to_next_cut": null,
-   "segment_before": 6.32,
-   "segment_after": 1.68,
-   "nearest_cut_distance": null,
-   "cuts_in_window": 0,
-   "proposal_id": null,
-   "proposal_score": null
+   "video_url": "clips/t05.mp4"
   },
   {
    "trial_id": "t06",
-   "video_url": "clips/t06.mp4",
-   "source": "foil",
-   "block": "9001",
-   "video": "v06",
-   "candidate_frame": 68,
-   "candidate_time": 2.72,
-   "context_seconds": 1.5,
-   "clip_start": 1.22,
-   "clip_end": 4.22,
-   "fps": 25.0,
-   "video_duration": 6.0,
-   "video_has_cuts": false,
-   "video_cut_count": 0,
-   "cut_index": null,
-   "time_since_previous_cut": null,
-   "time_to_next_cut": null,
-   "segment_before": 2.72,
-   "segment_after": 3.28,
-   "nearest_cut_distance": null,
-   "cuts_in_window": 0,
-   "proposal_id": null,
-   "proposal_score": null
+   "video_url": "clips/t06.mp4"
   },
   {
    "trial_id": "t07",
-   "video_url": "clips/t07.mp4",
-   "source": "pixel_cut",
-   "block": "9001",
-   "video": "v03",
-   "candidate_frame": 100,
-   "candidate_time": 4.0,
-   "context_seconds": 1.5,
-   "clip_start": 2.5,
-   "clip_end": 5.5,
-   "fps": 25.0,
-   "video_duration": 8.0,
-   "video_has_cuts": true,
-   "video_cut_count": 2,
-   "cut_index": 2,
-   "time_since_previous_cut": 3.4,
-   "time_to_next_cut": null,
-   "segment_before": 3.4,
-   "segment_after": 4.0,
-   "nearest_cut_distance": 0.0,
-   "cuts_in_window": 1,
-   "proposal_id": null,
-   "proposal_score": null
+   "video_url": "clips/t07.mp4"
   },
   {
    "trial_id": "t08",
-   "video_url": "clips/t08.mp4",
-   "source": "pixel_cut",
-   "block": "9001",
-   "video": "v01",
-   "candidate_frame": 125,
-   "candidate_time": 5.0,
-   "context_seconds": 1.5,
-   "clip_start": 3.5,
-   "clip_end": 6.5,
-   "fps": 25.0,
-   "video_duration": 8.0,
-   "video_has_cuts": true,
-   "video_cut_count": 2,
-   "cut_index": 2,
-   "time_since_previous_cut": 3.0,
-   "time_to_next_cut": null,
-   "segment_before": 3.0,
-   "segment_after": 3.0,
-   "nearest_cut_distance": 0.0,
-   "cuts_in_window": 1,
-   "proposal_id": null,
-   "proposal_score": null
+   "video_url": "clips/t08.mp4"
+  },
+  {
+   "trial_id": "t09",
+   "video_url": "clips/t09.mp4"
+  },
+  {
+   "trial_id": "t10",
+   "video_url": "clips/t10.mp4"
   }
  ]
 }

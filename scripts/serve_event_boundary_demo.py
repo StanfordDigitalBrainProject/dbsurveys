@@ -78,12 +78,12 @@ def asset_tags(jspsych_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--build', type=Path, required=True, help='trial build folder (manifest.json, lists.json, clips/)')
+    parser.add_argument('--build', type=Path, required=True, help='trial build folder; its study/ folder is served')
     parser.add_argument('--port', type=int, default=8790)
     parser.add_argument('--jspsych-dir', type=Path, help='local folder with jspsych.js and the three plugins')
     parser.add_argument('--save-dir', type=Path, help='write each save here as a session record')
     args = parser.parse_args()
-    build = args.build.resolve()
+    build = args.build.resolve() / 'study'
     if not (build / 'manifest.json').exists():
         parser.error(f'{build} has no manifest.json')
     mounts = {'/study/': build, '/event_boundary_pilot/': EXPERIMENT}
@@ -153,6 +153,9 @@ def main():
                 self.send_error(404)
                 return
             record = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))))
+            if not isinstance(record, dict) or not re.fullmatch(r'demo-[0-9a-f]{12}', str(record.get('session'))):
+                self.send_error(400)
+                return
             if save_dir:
                 name = f"{record['session']}.{'final' if record.get('finished') else 'progress'}.json"
                 record['save_received_at'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())

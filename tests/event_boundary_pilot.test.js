@@ -54,9 +54,9 @@ test('the deploy config loads every experiment file in order, and the default st
 test('manifest and lists are validated before anything is shown', () => {
   assert.equal(study.validateManifest(manifest, manifestURL), manifest);
   assert.equal(study.validateLists(manifest, bundle), bundle);
-  for (const mutate of [m => { m.format_version = 2; }, m => { m.trials[0].source = 'guess'; },
-    m => { m.trials[1].trial_id = m.trials[0].trial_id; }, m => { delete m.trials[0].block; },
-    m => { m.trials[0].candidate_frame = 1.5; }, m => { m.practice = m.practice.slice(0, 1); },
+  for (const mutate of [m => { m.format_version = 2; },
+    m => { m.trials[1].trial_id = m.trials[0].trial_id; }, m => { delete m.trials[0].video_url; },
+    m => { m.practice = m.practice.slice(0, 1); },
     m => { m.attention_checks = []; }, m => { delete m.practice[0].feedback; },
     m => { m.examples[0].expected_response = 'maybe'; },
     m => { m.trials[0].video_url = 'https://u:p@example.org/a.mp4'; },
@@ -72,11 +72,10 @@ test('manifest and lists are validated before anything is shown', () => {
   }
 });
 
-test('the fixture judges each trial twice, half candidates, with every attention check in each list', () => {
+test('the fixture judges each trial twice, with every attention check in each list, and serves no answer key', () => {
   const counts = {};
+  for (const trial of manifest.trials) assert.deepEqual(Object.keys(trial).sort(), ['trial_id', 'video_url']);
   for (const list of bundle.lists) {
-    const sources = list.trial_ids.map(id => (manifest.trials.find(t => t.trial_id === id) || {}).source);
-    assert.equal(sources.filter(s => s === 'pixel_cut').length, sources.filter(s => s === 'foil').length);
     for (const check of manifest.attention_checks) assert.ok(list.trial_ids.includes(check.trial_id));
     for (const id of list.trial_ids) counts[id] = (counts[id] || 0) + 1;
   }
@@ -100,13 +99,14 @@ test('group_index picks the list in turn, then the Prolific ID hash, then a rand
   assert.equal(added.list_length, bundle.lists[1].trial_ids.length);
 });
 
-test('instructions define an event boundary, explain cuts, and show the two examples before practice', () => {
+test('instructions define an event boundary, describe camera views neutrally, and show the two examples before practice', () => {
   const {flat} = timeline();
   assert.equal(flat[0].data.trial_id, 'consent');
   const pages = flat.find(n => n.type === 'instructions').pages.join(' ');
-  assert.match(pages, /one meaningful activity or situation ends and another begins/);
-  assert.match(pages, /camera cut is <strong>not automatically<\/strong> an event boundary/);
-  assert.match(pages, /A new activity can begin <strong>without any cut<\/strong>/);
+  assert.match(pages, /one natural and meaningful unit of activity ends and another begins/);
+  assert.match(pages, /there are no right or wrong answers\. Use your own judgment/);
+  assert.match(pages, /A change of camera view can happen within the same activity or at the start of a new one/);
+  assert.doesNotMatch(pages, /not automatically/);
   assert.match(pages, /Steps are timed; if the study is left idle, it ends and cannot be completed/);
   const examples = flat.filter(n => n.data && n.data.trial_id === 'example');
   assert.equal(examples.length, manifest.examples.length);
@@ -140,10 +140,6 @@ test('practice has feedback after each clip; the main list follows with a halfwa
   assert.equal(saves.length, main.length);
   const trial = main.find(n => n.data.trial_role === 'main');
   const source = manifest.trials.find(t => t.trial_id === trial.data.clip_id);
-  for (const field of ['block', 'video', 'candidate_time', 'candidate_frame', 'source', 'context_seconds',
-    'time_since_previous_cut', 'segment_before', 'segment_after', 'cuts_in_window']) {
-    assert.deepEqual(trial.data[field], source[field], field);
-  }
   assert.equal(trial.video_url, 'https://media.example/study/' + source.video_url);
   const checks = main.filter(n => n.data.trial_role === 'attention_check');
   assert.equal(checks.length, manifest.attention_checks.length);
@@ -193,18 +189,32 @@ test('practice feedback names the right answer and explains it, including timeou
   assert.match(page.stimulus(), /could not play/);
 });
 
-test('the large frame fits the window, and no page outside the consent text mentions pay', () => {
-  const {context, flat, added} = timeline();
+test('the large frame fits the window', () => {
+  const {context} = runtime();
   const width = context.eventBoundaryPilot.frameWidth;
   assert.equal(width(1000, 520), 512);
   assert.equal(width(1920, 1080), 1280);
   assert.equal(width(1366, 640), 720);
   assert.equal(width(1000, 300), 480, 'never below 480 px');
   assert.ok([[1000, 520], [1366, 640], [1920, 1080]].every(([w, h]) => width(w, h) <= w - 64 && width(w, h) * 9 / 16 <= h - 230 || width(w, h) === 480));
+});
+
+test('the configured completion bonus is promised in the instructions and on the final page, and recorded', () => {
+  const {context, added} = runtime();
+  assert.equal(context.eventBoundaryPilotSettings.completion_bonus_usd, 0.8);
+  context.eventBoundaryPilotSettings.completion_bonus_usd = 1.25;
   added.lastTrial = {response: 'boundary', correct: true, media_error: null};
-  const shown = flat.slice(1).flatMap(n => [...(n.pages || []), ...(n.choices || []), n.heading || '',
-    typeof n.stimulus === 'function' ? n.stimulus() : n.stimulus || '']).join(' ');
-  assert.doesNotMatch(shown, /\$|bonus|\bpay|payment|reward/i);
+  const flat = Array.from(context.eventBoundaryPilotTimeline(manifest, bundle, new URLSearchParams(''), manifestURL))
+    .flatMap(n => n.timeline || [n]);
+  const screens = flat.slice(1).flatMap(n => [...(n.pages || []),
+    typeof n.stimulus === 'function' ? n.stimulus() : n.stimulus || '']);
+  const promise = 'you will receive a bonus of $1.25 for completing all clips';
+  const instructions = flat.find(n => n.type === 'instructions').pages;
+  const end = flat[flat.length - 1].stimulus;
+  assert.ok(instructions[0].includes(promise));
+  assert.ok(end.includes(promise));
+  assert.deepEqual(screens.filter(text => /\$|bonus|\bpa(y|id)\b|reward/i.test(text)), [instructions[0], end]);
+  assert.equal(added.completion_bonus_usd, 1.25);
 });
 
 test('consent comes first and renders the protocol 79011 text word for word', () => {

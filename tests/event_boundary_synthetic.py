@@ -18,22 +18,23 @@ from pathlib import Path
 VIDEOS = [
     ('9001', 'v01', 25, [2.0, 3.0, 3.0], True),    # cuts 2.0, 5.0: both fit 1.5 s context
     ('9001', 'v02', 30, [3.0, 3.0], True),         # cut at frame 90 of 30 fps = 3.0 s
-    ('9001', 'v03', 25, [0.6, 3.4, 4.0], True),    # 0.6 s is too near the start; 4.0 fits
+    ('9001', 'v03', 25, [0.6, 3.4, 4.0], True),    # 0.6 s is within 1 s of the start; 4.0 fits
     ('9001', 'v04', 25, [8.0], True),
     ('9001', 'v05', 30, [8.0], True),
     ('9001', 'v06', 25, [6.0], False),             # no audio track
-    ('9001', 'v07', 25, [6.8, 1.2], True),         # 6.8 s is too near the end
+    ('9001', 'v07', 25, [6.8, 1.2], True),         # 6.8 s is 1.2 s from the end: the clip shifts to 5.0-8.0 s
     ('9001', 'v08', 25, [6.0], True),              # held out for examples and practice
     ('9001', 'v09', 25, [3.0, 3.0], True),         # held out for practice
+    ('9001', 'v10', 25, [1.2, 1.3], True),         # 2.5 s: shorter than a 3 s clip
 ]
 # 9002/v51 is the last 4 s of 9001/v01: its cut at 1.0 s repeats v01's 5.0 s cut.
 ALIAS = ('9002', 'v51', '9001', 'v01', 4.0)
-# A second proposal file from other signals: (block, video, frame, signal).
+# A second proposal file from other signals: (block, video, frame, signal). Foils keep clear of them.
 EXTRA = [
-    ('9001', 'v01', 150, 'semantic'),   # 6.0 s; fits
-    ('9001', 'v04', 100, 'semantic'),   # 4.0 s in a video without cuts; fits
-    ('9001', 'v05', 60, 'visual'),      # 2.0 s at 30 fps; fits
-    ('9001', 'v06', 12, 'semantic'),    # 0.48 s: too near the start
+    ('9001', 'v01', 150, 'semantic'),   # 6.0 s
+    ('9001', 'v04', 100, 'semantic'),   # 4.0 s in a video without cuts
+    ('9001', 'v05', 60, 'visual'),      # 2.0 s at 30 fps
+    ('9001', 'v06', 12, 'semantic'),    # 0.48 s
     ('9001', 'v09', 25, 'semantic'),    # practice footage
     ('9002', 'v51', 50, 'semantic'),    # 2.0 s in the alias = v01 at 6.0 s
 ]
@@ -127,14 +128,13 @@ def build_fixture(out):
     import event_boundary_trials
     out = Path(out)
     with tempfile.TemporaryDirectory() as tmp:
-        make_inputs(tmp)
+        inputs = make_inputs(Path(tmp) / 'inputs')
+        event_boundary_trials.build(inputs, Path(tmp) / 'build', SELECTION, judges=2, per_list=5, seed='fixture-v1',
+                                    study_id='event-boundary-fixture-v1', size=(640, 360), crf=32, jobs=4)
+        # Only the served study is kept; the key and report stay private, as in a real build.
         if out.exists():
             shutil.rmtree(out)
-        event_boundary_trials.build(tmp, out, SELECTION, judges=2, per_list=4, seed='fixture-v1',
-                                    study_id='event-boundary-fixture-v1', size=(640, 360), crf=32, jobs=4)
-    # The fixture's private-style side files are not served; keep only what the page loads.
-    for name in ('build-report.json', 'trials.csv'):
-        (out / name).unlink()
+        shutil.copytree(Path(tmp) / 'build' / 'study', out)
 
 
 if __name__ == '__main__':

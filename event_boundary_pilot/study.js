@@ -1,15 +1,10 @@
 /* Study manifest and list contract, shared by the browser and the Node tests.
-   The manifest and lists come from the study address, not this repository. */
+   The manifest and lists come from the study address, not this repository. A
+   main trial is only a neutral trial_id and a clip address; what it shows is in
+   the build's private key. */
 (function (root) {
   'use strict';
   var responses = ['boundary', 'no_boundary'];
-  // pixel_cut and foil make the pilot; semantic_peak and visual_peak come from the optional second proposal file.
-  var sources = ['pixel_cut', 'semantic_peak', 'visual_peak', 'foil'];
-  // Fields copied from each main trial into the participant's data.
-  var trialFields = ['trial_id', 'source', 'block', 'video', 'candidate_frame', 'candidate_time',
-    'context_seconds', 'clip_start', 'clip_end', 'fps', 'video_duration', 'video_has_cuts', 'video_cut_count',
-    'cut_index', 'time_since_previous_cut', 'time_to_next_cut', 'segment_before', 'segment_after',
-    'nearest_cut_distance', 'cuts_in_window', 'proposal_id', 'proposal_score'];
   function hash(value) {
     var h = 2166136261;
     for (var i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 16777619);
@@ -54,14 +49,7 @@
       checkClip(clip, 'Attention check', base, ids);
       if (responses.indexOf(clip.expected_response) < 0) throw new Error(clip.trial_id + ' needs expected_response');
     });
-    manifest.trials.forEach(function (trial) {
-      checkClip(trial, 'Trial', base, ids);
-      if (sources.indexOf(trial.source) < 0) throw new Error(trial.trial_id + ' has unknown source ' + trial.source);
-      if (!text(trial.block) || !text(trial.video) || !Number.isFinite(trial.candidate_time) ||
-        !Number.isInteger(trial.candidate_frame) || !(trial.context_seconds > 0)) {
-        throw new Error(trial.trial_id + ' is missing block, video, candidate time, frame or context');
-      }
-    });
+    manifest.trials.forEach(function (trial) { checkClip(trial, 'Trial', base, ids); });
     return manifest;
   }
   /* Lists name main trials and attention checks; practice and examples are shared by all. */
@@ -96,13 +84,8 @@
     if (options.pid) return {list: bundle.lists[hash(options.pid) % n], mode: 'participant_hash', group_index: null};
     return {list: bundle.lists[Math.floor((options.rng || Math.random)() * n)], mode: 'preview_random', group_index: null};
   }
-  function trialData(trial) {
-    var data = {};
-    trialFields.forEach(function (key) { data[key] = trial[key] === undefined ? null : trial[key]; });
-    return data;
-  }
-  var api = {responses: responses, sources: sources, trialFields: trialFields, hash: hash, mediaURL: mediaURL,
-    validateManifest: validateManifest, validateLists: validateLists, assignList: assignList, trialData: trialData};
+  var api = {responses: responses, hash: hash, mediaURL: mediaURL,
+    validateManifest: validateManifest, validateLists: validateLists, assignList: assignList};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.eventBoundaryStudy = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

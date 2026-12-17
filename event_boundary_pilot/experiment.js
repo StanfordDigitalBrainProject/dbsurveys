@@ -84,6 +84,8 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
   manifest.attention_checks.forEach(function(t){byId.set(t.trial_id,Object.assign({role:'attention_check'},t));});
   var list=assignment.list.trial_ids.map(function(id){return byId.get(id);});
   var practice=manifest.practice, replay=!!eventBoundaryPilotSettings.allow_replay;
+  var bonus=Number(eventBoundaryPilotSettings.completion_bonus_usd);
+  var bonusText='you will receive a bonus of $'+bonus.toFixed(2)+' for completing all clips';
   var session=eventBoundarySession(jsPsych), media=eventBoundaryPrefetcher();
   function url(clip){return study.mediaURL(clip.video_url,base);}
   var sequence=practice.concat(list).map(url);
@@ -93,7 +95,7 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
     STUDY_ID:params.get('STUDY_ID'), SESSION_ID:params.get('SESSION_ID'),
     study_id:manifest.study_id, list_id:assignment.list.list_id, list_seed:bundle.seed,
     assignment_mode:assignment.mode, group_index:assignment.group_index, list_length:list.length,
-    allow_replay:replay});
+    allow_replay:replay, completion_bonus_usd:bonus});
   var answerLabel={boundary:'Event boundary',no_boundary:'No event boundary'};
   var scores={practice:[],attention:[]};
 
@@ -102,16 +104,16 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
     '<section class="event-boundary"><h1>Event boundaries in short videos</h1>'+
     '<p>You will watch short video clips, each about '+Math.round(manifest.context_seconds*2)+' seconds long. After each one, you will say whether an <strong>event boundary</strong> happened in it.</p>'+
     '<p>There are '+practice.length+' practice clips with feedback, then '+list.length+' clips, with a short break halfway. Allow about '+eventBoundaryPilotMinutes+' minutes.</p>'+
+    '<p>When you finish, '+bonusText+'.</p>'+
     '<p>Steps are timed; if the study is left idle, it ends and cannot be completed.</p></section>',
     '<section class="event-boundary"><h2>What is an event boundary?</h2>'+
-    '<p>Videos show events: someone cooking, a dog playing, a truck moving earth. An <strong>event boundary</strong> is the moment when <strong>one meaningful activity or situation ends and another begins</strong>.</p>'+
+    '<p>Videos show activities: someone cooking, a dog playing, a truck moving earth. After each clip, you will decide whether, in the clip, <strong>one natural and meaningful unit of activity ends and another begins</strong>. That moment is an <strong>event boundary</strong>.</p>'+
     '<p>For example: a person stops walking and starts digging; or the video changes from people talking in a kitchen to a car on a road.</p>'+
-    '<p>Small movements within the same activity, such as one more stir of a pot, are not event boundaries.</p></section>',
-    '<section class="event-boundary"><h2>Camera cuts</h2>'+
-    '<p>A <strong>camera cut</strong> is when the picture suddenly jumps to a different shot.</p>'+
-    '<ul><li>A camera cut is <strong>not automatically</strong> an event boundary. If the same activity simply continues from a new angle or a closer view, there is no boundary.</li>'+
-    '<li>A new activity can begin <strong>without any cut</strong>. That is still an event boundary.</li></ul>'+
-    '<p>Ask yourself: did one activity or situation end and another begin?</p><p>The next pages show two short examples.</p></section>'
+    '<p>Apart from the practice clips, there are no right or wrong answers. Use your own judgment.</p></section>',
+    '<section class="event-boundary"><h2>Camera views</h2>'+
+    '<p>Sometimes the picture suddenly changes to a different camera view.</p>'+
+    '<p>A change of camera view can happen within the same activity or at the start of a new one. A new activity can also begin without any change of view.</p>'+
+    '<p>Ask yourself: in this clip, did one natural and meaningful unit of activity end and another begin?</p><p>The next pages show two short examples.</p></section>'
   ].map(function(page,index){return page.replace('<section ','<section data-instruction-page="'+(index+1)+'" ');})},eventBoundaryLimits.screen,'instructions'));
   manifest.examples.forEach(function(clip,index){
     timeline.push(screen({type:jsPsychHtmlButtonResponse,choices:['Continue'],data:{trial_id:'example',example_id:clip.trial_id},
@@ -139,10 +141,9 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
   function clipTrial(clip,stage,index,total){
     var position=sequence.indexOf(url(clip));
     // The manifest's trial_id becomes clip_id; trial_id names the jsPsych row type.
-    var data=stage==='main' && clip.role==='main' ? study.trialData(clip) : {};
-    Object.assign(data,{trial_id:'boundary_judgement',clip_id:clip.trial_id,exp_stage:stage,
+    var data={trial_id:'boundary_judgement',clip_id:clip.trial_id,exp_stage:stage,
       trial_role:stage==='practice'?'practice':clip.role,list_position:stage==='practice'?null:index+1,
-      expected_response:clip.expected_response || null});
+      expected_response:clip.expected_response || null};
     return {type:jsPsychBoundaryJudgement, video_url:url(clip), source:media.source, allow_replay:replay,
       heading:(stage==='practice'?'Practice ':'Clip ')+(index+1)+' of '+total,
       progress:stage==='practice'?null:index/total, data:data,
@@ -180,7 +181,7 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
   });
   function count(values,value){return values.filter(function(v){return v===value;}).length;}
   timeline.push(screen({type:jsPsychHtmlButtonResponse,choices:['Finish'],data:{trial_id:'end'},
-    stimulus:'<section class="event-boundary"><h2>Thank you</h2><p>Click Finish to submit your responses, then follow the page’s instructions.</p></section>',
+    stimulus:'<section class="event-boundary"><h2>Thank you</h2><p>You have watched all the clips, and '+bonusText+'.</p><p>Click Finish to submit your responses, then follow the page’s instructions.</p></section>',
     on_finish:function(data){
       Object.assign(data,{practice_total:scores.practice.length,practice_correct_count:count(scores.practice,true),
         attention_total:scores.attention.length,attention_correct_count:count(scores.attention,true)});

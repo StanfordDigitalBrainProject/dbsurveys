@@ -1,13 +1,16 @@
 """Score event boundary pilot exports.
 
     python3 -m analysis.event_boundary --export /private/export \\
-        --manifest /private/build/manifest.json --out /private/results
+        --key /private/build/key.csv --out /private/results
 
 Reads a dbdeploy export directory, Experiment Factory result JSON, or a
-directory of session records (the local demo's --save-dir). Writes CSV tables
-and report.md into a new or empty --out folder. Standard library only.
+directory of session records (the local demo's --save-dir), and the build's
+private key.csv, which gives each trial ID's source, video and cut properties.
+Writes CSV tables, report.md and the completion bonus list into a new or empty
+--out folder. Standard library only.
 """
 import argparse
+import csv
 import hashlib
 import json
 import math
@@ -22,13 +25,26 @@ from .scoring import wilson
 
 METHOD_VERSION = 'event-boundary-analysis-v1'
 RESPONSES = ('boundary', 'no_boundary')
-# Trial sources in report order; any other source in the data follows them.
-SOURCES = ('pixel_cut', 'semantic_peak', 'visual_peak', 'foil')
+# Trial sources in report order; any other source in the key follows them.
+SOURCES = ('pixel_cut', 'foil')
 # Properties whose relation to boundary judgements is summarized.
 PROPERTIES = ('time_since_previous_cut', 'time_to_next_cut', 'segment_before', 'segment_after',
-              'nearest_cut_distance', 'cuts_in_window', 'video_cut_count', 'candidate_time')
+              'nearest_cut_distance', 'cuts_in_window', 'video_cut_count', 'cut_offset_s', 'candidate_time')
+# Key fields copied into the judgement and trial tables.
 TRIAL_FIELDS = ('source', 'block', 'video', 'candidate_frame', 'candidate_time', 'context_seconds', 'clip_start',
-                'clip_end', 'fps', 'video_has_cuts', 'cut_index') + PROPERTIES[:-1] + ('proposal_id', 'proposal_score')
+                'clip_end', 'fps', 'video_has_cuts', 'cut_index') + PROPERTIES[:-1]
+# The completion bonus goes to finished sessions with at least this share of
+# attention checks answered correctly (3 of 4 in the pilot).
+BONUS_ATTENTION_SHARE = 0.75
+
+
+def load_key(path):
+    """The build's key.csv: {trial_id: row}."""
+    with open(path, newline='', encoding='utf-8') as handle:
+        rows = list(csv.DictReader(handle))
+    if not rows or not {'trial_id', 'source'} <= set(rows[0]):
+        raise ValueError(f'{path} is not an event boundary trial key (trial_id, source, ...)')
+    return {row['trial_id']: row for row in rows}
 
 
 def read_sessions(path):
@@ -53,8 +69,9 @@ def normalize(record, index):
     trials = decode(payload.get('trialdata', []))
     if not isinstance(trials, list) or any(not isinstance(r, dict) for r in trials):
         raise ValueError('trialdata must be a list of trial objects')
-    identity = record.get('session') or record.get('PROLIFIC_PID') or payload.get('PROLIFIC_PID') or next(
+    pid = record.get('PROLIFIC_PID') or payload.get('PROLIFIC_PID') or next(
         (r.get('PROLIFIC_PID') for r in trials if r.get('PROLIFIC_PID')), None)
+    identity = record.get('session') or pid
     if not identity:
         raise ValueError('Session lacks a session pseudonym or PROLIFIC_PID; cannot deduplicate')
     finished = boolean(record.get('finished'))
@@ -67,7 +84,7 @@ def normalize(record, index):
     order = next((t for t in (timestamp(record.get('finished_at')), timestamp(record.get('save_received_at')),
                               timestamp(record.get('dateTime', payload.get('dateTime')))) if t is not None), float(index))
     return dict(participant=hashlib.sha256(('event-boundary:' + str(identity)).encode()).hexdigest()[:20],
-                snapshot=index + 1, trials=trials, finished=finished, ended_early=ended,
+                pid=pid, snapshot=index + 1, trials=trials, finished=finished, ended_early=ended,
                 freed=bool(record.get('freed_reason')), order=order, started_at=record.get('started_at'),
                 finished_at=record.get('finished_at'))
 
@@ -95,9 +112,11 @@ def session_reason(session, include_partial):
     return ''
 
 
-def trial_reason(row):
+def trial_reason(row, key):
     if not row.get('clip_id'):
         return 'missing_clip_id'
+    if row['clip_id'] not in key:
+        return 'not_in_key'
     if boolean(row.get('timed_out')) is True:
         return 'timed_out'
     if row.get('media_error'):
@@ -109,8 +128,9 @@ def trial_reason(row):
     return ''
 
 
-def judgements(chosen, include_partial):
-    """Every main-trial row of the selected snapshots, with inclusion and reasons."""
+def judgements(chosen, key, include_partial):
+    """Every main-trial row of the selected snapshots, joined to the key, with
+    inclusion and reasons."""
     rows = []
     for participant, session in sorted(chosen.items()):
         reason = session_reason(session, include_partial)
@@ -118,7 +138,7 @@ def judgements(chosen, include_partial):
         for index, row in enumerate(session['trials']):
             if row.get('trial_id') != 'boundary_judgement' or row.get('trial_role') != 'main':
                 continue
-            invalid = trial_reason(row)
+            invalid = trial_reason(row, key)
             exclusion = reason or invalid
             if not exclusion and row['clip_id'] in seen:
                 exclusion = 'repeated_clip'
@@ -128,7 +148,7 @@ def judgements(chosen, include_partial):
                           clip_id=row.get('clip_id'), list_id=row.get('list_id'), list_position=row.get('list_position'),
                           response=row.get('response'), rt_ms=number(row.get('rt')),
                           included=not exclusion, exclusion_reason=exclusion, trial_exclusion_reason=invalid)
-            record.update({k: row.get(k) for k in TRIAL_FIELDS})
+            record.update({k: key.get(row.get('clip_id'), {}).get(k) for k in TRIAL_FIELDS})
             rows.append(record)
     return rows
 
@@ -137,12 +157,8 @@ def pairwise(k, n):
     return (k * (k - 1) + (n - k) * (n - k - 1)) / (n * (n - 1)) if n >= 2 else None
 
 
-def trial_rows(manifest, rows):
-    """Per candidate or foil: boundary proportion, interval, majority and agreement."""
-    trials = {t['trial_id']: t for t in (manifest or {}).get('trials', [])}
-    for row in rows:
-        if row['clip_id'] not in trials and row['source']:
-            trials[row['clip_id']] = dict(trial_id=row['clip_id'], **{k: row.get(k) for k in TRIAL_FIELDS})
+def trial_rows(trials, rows):
+    """Per candidate or foil in the key: boundary proportion, interval, majority and agreement."""
     counts = defaultdict(lambda: [0, 0])
     for row in rows:
         if row['included']:
@@ -299,9 +315,28 @@ def participant_rows(chosen, groups, rows, include_partial):
             not_played_fully=sum(boolean(r.get('played_fully')) is not True and not r.get('media_error') for r in clips),
             candidate_boundary_rate=h / len(hits) if hits else None, foil_boundary_rate=f / len(fas) if fas else None,
             dprime=dprime(h, len(hits), f, len(fas)), median_rt_ms=statistics.median(rts) if rts else None,
+            bonus_eligible=bonus_eligible(session, len(attention), correct(attention)),
+            completion_bonus_usd=next((number(r['completion_bonus_usd']) for r in session['trials']
+                                       if number(r.get('completion_bonus_usd')) is not None), None),
             completion_seconds=(end - start) if session['finished'] and start is not None and end is not None and end >= start
             else (elapsed if session['finished'] and elapsed else None)))
     return out
+
+
+def bonus_eligible(session, attention_total, attention_correct):
+    """Finished, and at least BONUS_ATTENTION_SHARE of the attention checks correct."""
+    return (session['finished'] and not session['ended_early'] and not session['freed'] and attention_total > 0
+            and attention_correct >= BONUS_ATTENTION_SHARE * attention_total)
+
+
+def bonus_lines(chosen, people):
+    """Prolific bulk bonus lines, `PROLIFIC_PID,amount`, for eligible participants."""
+    lines = []
+    for person in people:
+        pid = chosen[person['participant']]['pid']
+        if person['bonus_eligible'] and pid and person['completion_bonus_usd'] is not None:
+            lines.append(f'{pid},{person["completion_bonus_usd"]:.2f}')
+    return lines
 
 
 def fmt(value, digits=2):
@@ -310,7 +345,7 @@ def fmt(value, digits=2):
     return f'{value:.{digits}f}' if isinstance(value, float) else str(value)
 
 
-def report(sources, trials, properties, people, rows, include_partial):
+def report(sources, trials, properties, people, rows, include_partial, bonuses):
     included = [p for p in people if not p['exclusion_reason']]
     lines = ['# Event boundary pilot results', '',
              f'Participants exported: {len(people)}; included: {len(included)}'
@@ -350,46 +385,52 @@ def report(sources, trials, properties, people, rows, include_partial):
               'Sessions that ended for inactivity, were freed, or (by default) did not finish are excluded; '
               'timed-out, unplayed or failed clips are excluded trial by trial.', '']
     low = [t for t in trials if t['source'] == 'pixel_cut' and t['judgements'] and t['majority'] != 'boundary']
-    lines += [f'Candidates without a boundary majority: {len(low)}. See trials.csv.', '']
+    lines += [f'Candidates without a boundary majority: {len(low)}. See trials.csv.', '',
+              '## Completion bonus', '',
+              f'{sum(p["bonus_eligible"] for p in people)} of {len(people)} participants finished with at least '
+              f'{BONUS_ATTENTION_SHARE:.0%} of attention checks correct. bonus.csv holds {len(bonuses)} lines '
+              '(`PROLIFIC_PID,amount`) for Prolific\'s bulk bonus.', '']
     return '\n'.join(lines)
 
 
-def run(export, out, manifest=None, include_partial=False):
+def run(export, key, out, include_partial=False):
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f'{out} is not empty')
     out.mkdir(parents=True, exist_ok=True)
-    manifest_data = json.loads(Path(manifest).read_text()) if manifest else None
+    trial_key = load_key(key)
     sessions = read_sessions(export)
     chosen, groups = select(sessions)
-    rows = judgements(chosen, include_partial)
-    trials = trial_rows(manifest_data, rows)
+    rows = judgements(chosen, trial_key, include_partial)
+    trials = trial_rows(trial_key, rows)
     sources = source_rows(trials)
     properties = property_rows(trials)
     people = participant_rows(chosen, groups, rows, include_partial)
+    bonuses = bonus_lines(chosen, people)
     write_csv(out / 'judgements.csv', rows, ('participant',))
     write_csv(out / 'trials.csv', trials, ('trial_id',))
     write_csv(out / 'sources.csv', sources)
     write_csv(out / 'properties.csv', properties, ('source',))
     write_csv(out / 'participants.csv', people, ('participant',))
-    (out / 'report.md').write_text(report(sources, trials, properties, people, rows, include_partial))
+    (out / 'bonus.csv').write_text(''.join(line + '\n' for line in bonuses))
+    (out / 'report.md').write_text(report(sources, trials, properties, people, rows, include_partial, bonuses))
     hashes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in input_files(export)}
-    if manifest:
-        hashes['manifest'] = hashlib.sha256(Path(manifest).read_bytes()).hexdigest()
+    hashes['key'] = hashlib.sha256(Path(key).read_bytes()).hexdigest()
     (out / 'provenance.json').write_text(json.dumps(dict(
         method=METHOD_VERSION, python=platform.python_version(), include_partial=include_partial,
         input_sha256=hashes), indent=1))
-    return dict(rows=rows, trials=trials, sources=sources, properties=properties, participants=people)
+    return dict(rows=rows, trials=trials, sources=sources, properties=properties, participants=people,
+                bonus=bonuses)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--export', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
-    parser.add_argument('--manifest', type=Path, help="the build's manifest.json; adds trials nobody judged")
+    parser.add_argument('--key', required=True, type=Path, help="the build's private key.csv")
     parser.add_argument('--include-partial', action='store_true', help='also score valid trials of unfinished sessions')
     args = parser.parse_args(argv)
-    run(args.export, args.out, args.manifest, args.include_partial)
+    run(args.export, args.key, args.out, args.include_partial)
     print((args.out / 'report.md').read_text())
 
 
