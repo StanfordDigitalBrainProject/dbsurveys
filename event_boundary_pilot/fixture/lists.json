@@ -1,0 +1,37 @@
+{
+ "study_id": "event-boundary-fixture-v1",
+ "seed": "fixture-v1",
+ "judges_per_trial": 2,
+ "lists": [
+  {
+   "list_id": "list-01",
+   "trial_ids": [
+    "t03",
+    "t06",
+    "t05",
+    "attention-1",
+    "t04",
+    "t07",
+    "t02",
+    "attention-2",
+    "t08",
+    "t01"
+   ]
+  },
+  {
+   "list_id": "list-02",
+   "trial_ids": [
+    "t06",
+    "t02",
+    "t07",
+    "attention-2",
+    "t08",
+    "t05",
+    "t01",
+    "attention-1",
+    "t04",
+    "t03"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+[
+  {
+    "name": "Event Boundary Pilot",
+    "template": "jspsych",
+    "run": [
+      "static/jspsych7/jspsych.js",
+      "static/jspsych7/plugin-html-button-response.js",
+      "static/jspsych7/plugin-instructions.js",
+      "static/jspsych7/plugin-call-function.js",
+      "static/jspsych7/jspsych.css",
+      "style.css",
+      "stimuli.js",
+      "study.js",
+      "helpers.js",
+      "plugin-boundary-judgement.js",
+      "consent.js",
+      "experiment.js"
+    ],
+    "exp_id": "event_boundary_pilot",
+    "contributors": [
+      "Stanford Digital Brain Project"
+    ],
+    "time": 10,
+    "reference": "https://github.com/StanfordDigitalBrainProject/dbsurveys",
+    "notes": "Event boundary pilot: short clips around automatically detected cuts and matched foils; after each clip plays once, a two-alternative judgement (event boundary or not). Four practice clips with feedback, attention checks, a halfway break. Study manifest, lists and clips are served from a separate study address. Consent: Stanford IRB protocol 79011.",
+    "publish": "True"
+  }
+]
