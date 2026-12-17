@@ -198,10 +198,20 @@ test('practice feedback shows both answers and our reason without grading, inclu
 });
 
 test('every clip plays muted, and captions and feedback describe the clip without a camera-cut rule', () => {
-  const {flat} = timeline();
+  const {flat, context} = timeline();
   for (const example of flat.filter(n => n.data && n.data.trial_id === 'example')) assert.match(example.stimulus, /<video[^>]* muted/);
-  const plugin = fs.readFileSync(path.join(dir, 'plugin-boundary-judgement.js'), 'utf8');
-  assert.match(plugin, /<video[^>]* muted/);
+  const elements = {};
+  const display = {innerHTML: '', querySelectorAll: () => [],
+    querySelector: s => elements[s] || (elements[s] = {style: {}, dataset: {}, addEventListener() {}, pause() {}, load() {}})};
+  context.document.addEventListener = context.document.removeEventListener = () => {};
+  context.performance = {now: () => 0};
+  new context.jsPsychBoundaryJudgement({finishTrial() {}}).trial(display,
+    {video_url: manifest.trials[0].video_url, source: null, heading: 'Clip', progress: null});
+  const tag = display.innerHTML.match(/<video\b([^>]*)>/);
+  assert.ok(tag, 'the trial renders a video element');
+  const attributes = tag[1].trim().split(/\s+/).map(a => a.split('=')[0]);
+  assert.ok(attributes.includes('muted') || elements.video.muted === true, 'the trial video is muted');
+  assert.equal(elements.video.src, manifest.trials[0].video_url);
   for (const clip of manifest.examples.concat(manifest.practice)) {
     assert.doesNotMatch(clip.caption || clip.feedback, /camera|cut alone|not an event boundary/i);
   }
