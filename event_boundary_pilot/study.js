@@ -1,0 +1,91 @@
+/* Study manifest and list contract, shared by the browser and the Node tests.
+   The manifest and lists come from the study address, not this repository. A
+   main trial is only a neutral trial_id and a clip address; what it shows is in
+   the build's private key. */
+(function (root) {
+  'use strict';
+  var responses = ['boundary', 'no_boundary'];
+  function hash(value) {
+    var h = 2166136261;
+    for (var i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 16777619);
+    return h >>> 0;
+  }
+  function mediaURL(path, base) {
+    var url = new URL(path, base);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+      throw new Error('Use public HTTP(S) addresses without credentials, query strings or fragments.');
+    }
+    return url.href;
+  }
+  function text(value) { return typeof value === 'string' && value.trim() !== ''; }
+  function checkClip(clip, label, base, ids) {
+    if (!clip || !text(clip.trial_id)) throw new Error(label + ' is missing trial_id');
+    if (ids.has(clip.trial_id)) throw new Error('Duplicate trial_id ' + clip.trial_id);
+    ids.add(clip.trial_id);
+    if (!text(clip.video_url)) throw new Error(clip.trial_id + ' is missing video_url');
+    mediaURL(clip.video_url, base);
+  }
+  function validateManifest(manifest, manifestURL) {
+    if (!manifest || manifest.format_version !== 1 || !text(manifest.study_id) || !text(manifest.build_id) || !text(manifest.base_url)) {
+      throw new Error('Not an event boundary study manifest (format_version 1).');
+    }
+    var base = mediaURL(manifest.base_url, manifestURL), ids = new Set();
+    if (!(manifest.context_seconds > 0)) throw new Error('Invalid context_seconds.');
+    ['examples', 'practice', 'attention_checks', 'trials'].forEach(function (key) {
+      if (!Array.isArray(manifest[key])) throw new Error('Manifest is missing ' + key);
+    });
+    if (manifest.practice.length < 2 || !manifest.attention_checks.length || !manifest.trials.length) {
+      throw new Error('Manifest needs practice clips, attention checks and trials.');
+    }
+    manifest.examples.forEach(function (clip) {
+      checkClip(clip, 'Example', base, ids);
+      if (responses.indexOf(clip.expected_response) < 0 || !text(clip.caption)) throw new Error(clip.trial_id + ' needs expected_response and caption');
+    });
+    manifest.practice.forEach(function (clip) {
+      checkClip(clip, 'Practice clip', base, ids);
+      if (responses.indexOf(clip.expected_response) < 0 || !text(clip.feedback)) throw new Error(clip.trial_id + ' needs expected_response and feedback');
+    });
+    manifest.attention_checks.forEach(function (clip) {
+      checkClip(clip, 'Attention check', base, ids);
+      if (responses.indexOf(clip.expected_response) < 0) throw new Error(clip.trial_id + ' needs expected_response');
+    });
+    manifest.trials.forEach(function (trial) { checkClip(trial, 'Trial', base, ids); });
+    return manifest;
+  }
+  /* Lists name main trials and attention checks; practice and examples are shared by all. */
+  function validateLists(manifest, bundle) {
+    if (!bundle || bundle.study_id !== manifest.study_id || !Array.isArray(bundle.lists) || !bundle.lists.length) {
+      throw new Error('Lists do not match the study manifest.');
+    }
+    var allowed = new Set(manifest.trials.concat(manifest.attention_checks).map(function (t) { return t.trial_id; }));
+    var listIds = new Set();
+    bundle.lists.forEach(function (list) {
+      if (!text(list.list_id) || listIds.has(list.list_id)) throw new Error('Duplicate or missing list_id.');
+      listIds.add(list.list_id);
+      if (!Array.isArray(list.trial_ids) || !list.trial_ids.length) throw new Error(list.list_id + ' is empty.');
+      var seen = new Set();
+      list.trial_ids.forEach(function (id) {
+        if (!allowed.has(id) || seen.has(id)) throw new Error(list.list_id + ' has an unknown or repeated trial: ' + id);
+        seen.add(id);
+      });
+    });
+    return bundle;
+  }
+  function groupIndex(value) {
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) value = Number(value);
+    return Number.isInteger(value) && value >= 0 ? value : null;
+  }
+  /* Same rule as video_rating_pilot: the host's group_index picks the list in
+     turn; otherwise a hash of the Prolific ID; otherwise a random preview list. */
+  function assignList(bundle, options) {
+    options = options || {};
+    var index = groupIndex(options.groupIndex), n = bundle.lists.length;
+    if (index !== null) return {list: bundle.lists[index % n], mode: 'deploy_group_index', group_index: index};
+    if (options.pid) return {list: bundle.lists[hash(options.pid) % n], mode: 'participant_hash', group_index: null};
+    return {list: bundle.lists[Math.floor((options.rng || Math.random)() * n)], mode: 'preview_random', group_index: null};
+  }
+  var api = {responses: responses, hash: hash, mediaURL: mediaURL,
+    validateManifest: validateManifest, validateLists: validateLists, assignList: assignList};
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.eventBoundaryStudy = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

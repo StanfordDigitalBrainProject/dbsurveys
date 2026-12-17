@@ -44,6 +44,7 @@ scripts/build-lists.js      # seeded set generation with per-group counts; no de
 tests/video_rating_pilot.test.js # Node behavioral tests
 tests/browser-flow.js      # browser interaction/data assertions
 visual_search_prototype/   # separate local annotated-object search demo; see its README.md
+event_boundary_pilot/      # event boundary judgements on clips with and without a proposed transition; see its README.md
 ```
 
 The deploy template loads the jsPsych assets in `config.json`, constructs its instance, calls `video_rating_pilot_init()` and runs `video_rating_pilot_experiment`. The first trial checks the window, loads and validates the manifest and set files named in `stimuli.js`, then appends the timeline. Loading failures offer Retry. Files resolve relative to `stimuli.js`, including on battery pages.
@@ -188,3 +189,7 @@ A Prolific study made by hand cannot point at the battery: the serve page resolv
 ## Offline overlay validation analysis
 
 Use `python3 -m analysis --export /private/study-export --label-key /private/label-key.csv --out /private/results` after collection. The standard-library Python package supports dbdeploy exports and Experiment Factory result JSON, audits exclusions and repeats, and writes CSV tables plus a readable report. Keep all inputs and generated results outside this public repository. See [analysis/README.md](analysis/README.md) for the mapping, majority rule, confidence intervals, quality indicators, unmeasurable labels and synthetic test command. The experiment itself is unchanged.
+
+## Event boundary pilot
+
+`event_boundary_pilot` is a second jsPsych experiment for the same hosts. Participants watch silent three-second clips: about half hold a transition proposed by a pixel-based cut detector, and half come from stretches where it proposed none. For each clip they judge whether an event boundary happened in it. The result is a window-level association between proposed transitions and boundary judgements in these sampled clips, not a measure of the detector's accuracy. The trial builder (`scripts/event_boundary_trials.py`) turns the private proposals and videos into clips, a manifest and fixed lists, served from one configurable address, plus a private key of what each neutral trial ID shows; none of it is kept in this repository. `python3 -m analysis.event_boundary` scores the export, with the difference in yes rates as its primary measure. See [event_boundary_pilot/README.md](event_boundary_pilot/README.md).

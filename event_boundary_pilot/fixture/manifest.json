@@ -1,0 +1,102 @@
+{
+ "format_version": 1,
+ "study_id": "event-boundary-fixture-v1",
+ "build_id": "ff0487bb3988d4e2",
+ "base_url": "./",
+ "context_seconds": 1.5,
+ "clip_size": "640x360",
+ "examples": [
+  {
+   "trial_id": "example-1",
+   "video_url": "clips/example-1.mp4",
+   "expected_response": "boundary",
+   "caption": "A blue pattern gives way to a yellow one, standing in for a new activity, so we chose Event boundary."
+  },
+  {
+   "trial_id": "example-2",
+   "video_url": "clips/example-2.mp4",
+   "expected_response": "no_boundary",
+   "caption": "We saw the same square moving over the same colour throughout, so we chose No event boundary."
+  }
+ ],
+ "practice": [
+  {
+   "trial_id": "practice-1",
+   "video_url": "clips/practice-1.mp4",
+   "expected_response": "boundary",
+   "feedback": "One colour gives way to another, standing in for a new activity, so we chose Event boundary."
+  },
+  {
+   "trial_id": "practice-2",
+   "video_url": "clips/practice-2.mp4",
+   "expected_response": "no_boundary",
+   "feedback": "We saw the same pattern continue throughout, so we chose No event boundary."
+  },
+  {
+   "trial_id": "practice-3",
+   "video_url": "clips/practice-3.mp4",
+   "expected_response": "boundary",
+   "feedback": "Two different patterns follow each other, standing in for a new situation, so we chose Event boundary."
+  },
+  {
+   "trial_id": "practice-4",
+   "video_url": "clips/practice-4.mp4",
+   "expected_response": "no_boundary",
+   "feedback": "The same square kept moving and nothing new began, so we chose No event boundary."
+  }
+ ],
+ "attention_checks": [
+  {
+   "trial_id": "attention-1",
+   "video_url": "clips/attention-1.mp4",
+   "expected_response": "boundary"
+  },
+  {
+   "trial_id": "attention-2",
+   "video_url": "clips/attention-2.mp4",
+   "expected_response": "no_boundary"
+  }
+ ],
+ "trials": [
+  {
+   "trial_id": "t01",
+   "video_url": "clips/t01.mp4"
+  },
+  {
+   "trial_id": "t02",
+   "video_url": "clips/t02.mp4"
+  },
+  {
+   "trial_id": "t03",
+   "video_url": "clips/t03.mp4"
+  },
+  {
+   "trial_id": "t04",
+   "video_url": "clips/t04.mp4"
+  },
+  {
+   "trial_id": "t05",
+   "video_url": "clips/t05.mp4"
+  },
+  {
+   "trial_id": "t06",
+   "video_url": "clips/t06.mp4"
+  },
+  {
+   "trial_id": "t07",
+   "video_url": "clips/t07.mp4"
+  },
+  {
+   "trial_id": "t08",
+   "video_url": "clips/t08.mp4"
+  },
+  {
+   "trial_id": "t09",
+   "video_url": "clips/t09.mp4"
+  },
+  {
+   "trial_id": "t10",
+   "video_url": "clips/t10.mp4"
+  }
+ ]
+}
