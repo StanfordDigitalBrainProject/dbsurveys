@@ -356,9 +356,9 @@ class PrivateOutputTest(unittest.TestCase):
             export.write_text(json.dumps([session('a', [row('c1', 'boundary', PROLIFIC_PID='PID-a')])]))
             key_path = Path(tmp) / 'key.csv'
             key_path.write_text('trial_id,source,build_id\nc1,pixel_cut,B1\n')
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(SystemExit, 'inside the repository'):
                 scoring.run(export, key_path, inside, 0.8)
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(SystemExit, 'inside the repository'):
                 trials.build(Path(tmp) / 'inputs', inside, synthetic.SELECTION, media=False)
         self.assertFalse(inside.exists(), 'nothing is written inside the repository')
 
