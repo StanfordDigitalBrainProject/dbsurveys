@@ -44,7 +44,6 @@ test('the deploy config loads every experiment file in order, and the default st
   assert.ok(config.run.indexOf('consent.js') < config.run.indexOf('experiment.js'));
   const {context} = runtime();
   assert.equal(context.eventBoundaryPilotSettings.study_base, 'fixture/');
-  assert.equal(context.eventBoundaryPilotSettings.allow_replay, false, 'replay is off by default');
   assert.equal(runtime({studyBase: '/study/'}).context.eventBoundaryPilotSettings.study_base, '/study/');
   assert.equal(typeof context.event_boundary_pilot_init, 'function');
   context.event_boundary_pilot_init();
@@ -98,6 +97,7 @@ test('group_index picks the list in turn, then the Prolific ID hash, then a rand
   assert.equal(added.PROLIFIC_PID, 'pp'); assert.equal(added.STUDY_ID, 's');
   assert.equal(added.list_length, bundle.lists[1].trial_ids.length);
   assert.equal(added.build_id, manifest.build_id, 'every row names the build its clip IDs belong to');
+  assert.ok(!('allow_replay' in added), 'each clip plays once; there is no replay setting');
 });
 
 test('instructions define an event boundary, describe camera views neutrally, and show the two examples before practice', () => {
@@ -131,7 +131,7 @@ test('practice has feedback after each clip; the main list follows with a halfwa
   const main = clips.filter(n => n.data.exp_stage === 'main');
   assert.deepEqual(main.map(n => n.data.clip_id), bundle.lists[0].trial_ids);
   assert.deepEqual(main.map(n => n.data.list_position), main.map((_, i) => i + 1));
-  assert.ok(main.every(n => n.allow_replay === false && /^Clip \d+ of \d+$/.test(n.heading)));
+  assert.ok(main.every(n => /^Clip \d+ of \d+$/.test(n.heading)));
   const feedback = nodes.filter(n => n.timeline && n.timeline[0].data && n.timeline[0].data.trial_id === 'practice_feedback');
   assert.equal(feedback.length, manifest.practice.length);
   const breakIndex = flat.findIndex(n => n.data && n.data.trial_id === 'break');

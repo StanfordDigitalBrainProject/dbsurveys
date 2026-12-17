@@ -31,6 +31,7 @@ from fractions import Fraction
 from pathlib import Path
 
 FORMAT_VERSION = 1
+REPOSITORY = Path(__file__).resolve().parents[1]
 RESPONSES = ('boundary', 'no_boundary')
 # A foil window must be this far (seconds) from every pixel cut and from both
 # clip edges; never less than the context, so a foil clip never holds a cut.
@@ -352,6 +353,8 @@ def selected_clip(item, kind, videos, index):
 def build(inputs, out, selection, context=1.5, judges=5, per_list=35, seed='event-boundary-v1',
           study_id='event-boundary-pilot-v1', size=(1280, 720), crf=23, media=True, jobs=None):
     out = Path(out)
+    if out.resolve().is_relative_to(REPOSITORY):
+        raise SystemExit(f'{out} is inside the repository; build into a private folder outside it.')
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f'{out} is not empty; choose a new folder.')
     if context < EDGE_MARGIN:

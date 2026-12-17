@@ -348,6 +348,21 @@ class ScoringTest(unittest.TestCase):
             self.run_scoring(people, key(c1='pixel_cut'), bonus_usd=0)
 
 
+class PrivateOutputTest(unittest.TestCase):
+    def test_builder_and_scorer_refuse_output_folders_inside_the_repository(self):
+        inside = ROOT / 'event_boundary_pilot' / 'private-output-test'
+        with tempfile.TemporaryDirectory() as tmp:
+            export = Path(tmp) / 'export.json'
+            export.write_text(json.dumps([session('a', [row('c1', 'boundary', PROLIFIC_PID='PID-a')])]))
+            key_path = Path(tmp) / 'key.csv'
+            key_path.write_text('trial_id,source,build_id\nc1,pixel_cut,B1\n')
+            with self.assertRaises(SystemExit):
+                scoring.run(export, key_path, inside, 0.8)
+            with self.assertRaises(SystemExit):
+                trials.build(Path(tmp) / 'inputs', inside, synthetic.SELECTION, media=False)
+        self.assertFalse(inside.exists(), 'nothing is written inside the repository')
+
+
 class DemoServerTest(unittest.TestCase):
     def test_saves_only_server_issued_session_names_inside_the_save_folder(self):
         with tempfile.TemporaryDirectory() as tmp:

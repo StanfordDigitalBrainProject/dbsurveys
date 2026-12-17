@@ -20,7 +20,7 @@ The repository holds the code, the trial builder, the scoring script, tests and 
 
 **Timing.** The estimate is 10 minutes. In a local demo run of a 74-clip list, the whole session took 8.5 minutes.
 
-The video is large: the widest 16:9 frame that fits the window, up to 1280 px. Replay is off; turning on `allow_replay` in `stimuli.js` adds a "Watch again" button.
+The video is large: the widest 16:9 frame that fits the window, up to 1280 px. Each clip plays once; there is no replay.
 
 ### Time limits
 
@@ -38,7 +38,7 @@ They follow `video_rating_pilot`, and live in `eventBoundaryLimits` in `helpers.
 ```
 event_boundary_pilot/
   config.json                  run assets for the host; estimated time 10 minutes
-  stimuli.js                   study address (study_base), allow_replay and completion_bonus_usd
+  stimuli.js                   study address (study_base) and completion_bonus_usd
   study.js                     manifest and list validation, list assignment (also used by Node tests)
   helpers.js                   time limits, timer, frame size, clip prefetching
   plugin-boundary-judgement.js one trial: autoplay, two answers, timeouts, media errors
@@ -119,15 +119,17 @@ Open the printed `http://127.0.0.1:8790/` in Chrome (`?group_index=3` picks list
 
 The host loads the assets in `config.json`, calls `event_boundary_pilot_init()` and runs `event_boundary_pilot_experiment`, exactly as for `video_rating_pilot`. The first trial checks the window (at least 1000 × 520 with a mouse or trackpad), then loads and validates the manifest and lists, and retries on failure. A dbdeploy study file sets `experiment = "event_boundary_pilot"` and `lists` to the number of lists in the build. It omits `lists_file`, because the lists live at the study address. This experiment never redirects, never calls Prolific and never starts another jsPsych instance.
 
+**Consent and recruitment.** The experiment shows the Stanford IRB protocol 79011 consent text. The required Prolific filters are: located in the United States, ages 18 to 50, fluent English, desktop only. Before any launch, the operator must confirm that protocol 79011 covers this task and that its approval is in date.
+
 ## Recorded data
 
-Every row carries `exp_id`, `study_id`, `build_id`, `list_id`, `list_seed`, `assignment_mode`, `group_index`, `list_length`, `allow_replay`, `video_frame_width`, `video_frame_height`, `consent_given`, `consent_time`, `PROLIFIC_PID`, `STUDY_ID`, `SESSION_ID`, and the session summary `timed_out_clip_count`, `ended_early` and `early_end_reason`.
+Every row carries `exp_id`, `study_id`, `build_id`, `list_id`, `list_seed`, `assignment_mode`, `group_index`, `list_length`, `video_frame_width`, `video_frame_height`, `consent_given`, `consent_time`, `PROLIFIC_PID`, `STUDY_ID`, `SESSION_ID`, and the session summary `timed_out_clip_count`, `ended_early` and `early_end_reason`.
 
 Each clip is a `boundary_judgement` row with:
 
 - `clip_id` (the manifest trial ID), `exp_stage` (`practice` or `main`), `trial_role` (`practice`, `main` or `attention_check`), and `list_position` (1-based; null in practice).
 - `response` (`boundary`, `no_boundary`, or null), `response_method` (`key` or `button`), and `rt` in ms from the end of the clip.
-- `timed_out` and `timeout_step` (`response` or `start`), `played_fully`, `media_error`, `replay_count`, `playback_start_delay_ms`, `stall_ms`, `clip_seconds` and `trial_duration_ms`.
+- `timed_out` and `timeout_step` (`response` or `start`), `played_fully`, `media_error`, `playback_start_delay_ms`, `stall_ms`, `clip_seconds` and `trial_duration_ms`.
 - For practice clips and attention checks, `expected_response` and `correct` (null when unanswered).
 
 The `end` row adds `practice_total`, `practice_correct_count`, `attention_total` and `attention_correct_count`. An inactivity ending writes an `inactivity_end` row, as in `video_rating_pilot`.
@@ -139,7 +141,7 @@ python3 -m analysis.event_boundary --export /private/export --key /private/build
   --bonus-usd 0.80 --out /private/results
 ```
 
-The input can be a dbdeploy export folder, Experiment Factory result JSON, or the demo's save folder. `--key` is the build's private `key.csv`, like the label key of `video_rating_pilot`. `--bonus-usd` is the promised completion bonus. `--out` must be new or empty, and outside this repository.
+The input can be a dbdeploy export folder, Experiment Factory result JSON, or the demo's save folder. `--key` is the build's private `key.csv`, like the label key of `video_rating_pilot`. `--bonus-usd` is the promised completion bonus. `--out` must be new or empty, and outside this repository; the scorer refuses a folder inside it, because `bonus.csv` holds Prolific IDs. The builder likewise refuses an output folder inside this repository.
 
 One snapshot is chosen per participant: the earliest final save, else the latest progress save. Sessions that were freed, ended early, or (unless `--include-partial`) never finished are excluded. A main-trial row is excluded when its `build_id` differs from the key's (`wrong_build`), when its `clip_id` is not in the key (`not_in_key`), or when the clip timed out, failed to play, did not play fully or was not answered. A participant's repeat of a clip counts once. Practice and attention checks are reported per participant, never used to exclude anyone.
 

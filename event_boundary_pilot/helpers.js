@@ -38,7 +38,6 @@ function eventBoundaryTimer(seconds, render, expire) {
   render(seconds,true);
   return {
     resume:function(){if(!stopped && since===null){since=Date.now();tick();}},
-    pause:function(){if(!stopped){tick();since=null;}},
     stop:stop
   };
 }

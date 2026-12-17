@@ -25,6 +25,7 @@ from .loader import boolean, decode, input_files, number, timestamp
 from .scoring import wilson
 
 METHOD_VERSION = 'event-boundary-analysis-v2'
+REPOSITORY = Path(__file__).resolve().parents[1]
 RESPONSES = ('boundary', 'no_boundary')
 # Trial sources in report order: proposed cuts, then clips with no proposed cut.
 SOURCES = ('pixel_cut', 'foil')
@@ -276,6 +277,8 @@ def run(export, key, out, bonus_usd, include_partial=False):
     if not bonus_usd > 0:
         raise SystemExit('The completion bonus must be a positive amount in US dollars.')
     out = Path(out)
+    if out.resolve().is_relative_to(REPOSITORY):
+        raise SystemExit(f'{out} is inside the repository; write results to a private folder outside it.')
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f'{out} is not empty')
     trial_key, build_id = load_key(key)

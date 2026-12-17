@@ -83,7 +83,7 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
   var byId=new Map(manifest.trials.map(function(t){return [t.trial_id,Object.assign({role:'main'},t)];}));
   manifest.attention_checks.forEach(function(t){byId.set(t.trial_id,Object.assign({role:'attention_check'},t));});
   var list=assignment.list.trial_ids.map(function(id){return byId.get(id);});
-  var practice=manifest.practice, replay=!!eventBoundaryPilotSettings.allow_replay;
+  var practice=manifest.practice;
   var bonus=Number(eventBoundaryPilotSettings.completion_bonus_usd);
   var bonusText='you will receive a bonus of $'+bonus.toFixed(2)+' for completing all clips';
   var session=eventBoundarySession(jsPsych), media=eventBoundaryPrefetcher();
@@ -94,8 +94,7 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
   jsPsych.data.addProperties({exp_id:'event_boundary_pilot', PROLIFIC_PID:pid,
     STUDY_ID:params.get('STUDY_ID'), SESSION_ID:params.get('SESSION_ID'),
     study_id:manifest.study_id, build_id:manifest.build_id, list_id:assignment.list.list_id, list_seed:bundle.seed,
-    assignment_mode:assignment.mode, group_index:assignment.group_index, list_length:list.length,
-    allow_replay:replay});
+    assignment_mode:assignment.mode, group_index:assignment.group_index, list_length:list.length});
   var answerLabel={boundary:'Event boundary',no_boundary:'No event boundary'};
   var scores={practice:[],attention:[]};
 
@@ -144,7 +143,7 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
     var data={trial_id:'boundary_judgement',clip_id:clip.trial_id,exp_stage:stage,
       trial_role:stage==='practice'?'practice':clip.role,list_position:stage==='practice'?null:index+1,
       expected_response:clip.expected_response || null};
-    return {type:jsPsychBoundaryJudgement, video_url:url(clip), source:media.source, allow_replay:replay,
+    return {type:jsPsychBoundaryJudgement, video_url:url(clip), source:media.source,
       heading:(stage==='practice'?'Practice ':'Clip ')+(index+1)+' of '+total,
       progress:stage==='practice'?null:index/total, data:data,
       on_start:function(){media.prefetch(sequence.slice(position+1,position+4));},

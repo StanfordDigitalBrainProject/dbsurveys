@@ -9,7 +9,7 @@ var jsPsychBoundaryJudgement = (function (jspsych) {
     constructor(jsPsych) { this.jsPsych = jsPsych; }
     trial(display, trial) {
       var jsPsych=this.jsPsych, started=performance.now(), phase='loading';
-      var clock=null, timeoutStep=null, mediaError=null, playedFully=false, replays=0;
+      var clock=null, timeoutStep=null, mediaError=null, playedFully=false;
       var playbackStarted=null, answerOpened=null, stallStarted=null, stallMs=0;
       display.innerHTML='<section class="event-boundary trial"><div class="trial-head"><h2></h2>'+
         '<p class="countdown" role="timer" aria-live="polite"></p></div>'+
@@ -19,8 +19,7 @@ var jsPsychBoundaryJudgement = (function (jspsych) {
         '<div class="answers">'+answers.map(function(a){
           return '<button type="button" class="answer" data-response="'+a.response+'" disabled>'+a.label+' <kbd>'+a.key+'</kbd></button>';
         }).join('')+'</div>'+
-        '<div class="controls"><button type="button" class="play" hidden>Play clip</button>'+
-        '<button type="button" class="replay" hidden>Watch again</button></div>'+
+        '<div class="controls"><button type="button" class="play" hidden>Play clip</button></div>'+
         '<div class="error" hidden><p>The clip could not play. Retry, or skip it; a skipped clip is recorded as unanswered.</p>'+
         '<button type="button" class="retry">Retry</button><button type="button" class="skip">Skip this clip</button></div></section>';
       var q=function(s){return display.querySelector(s);};
@@ -44,7 +43,7 @@ var jsPsychBoundaryJudgement = (function (jspsych) {
         jsPsych.finishTrial({response:response, response_method:via,
           rt:response && answerOpened!==null ? Math.round(performance.now()-answerOpened) : null,
           timed_out:timeoutStep!==null, timeout_step:timeoutStep, played_fully:playedFully,
-          media_error:mediaError, replay_count:replays,
+          media_error:mediaError,
           playback_start_delay_ms:playbackStarted===null ? null : Math.round(playbackStarted-started),
           stall_ms:Math.round(stallMs), clip_seconds:Number.isFinite(video.duration) ? video.duration : null,
           trial_duration_ms:Math.round(performance.now()-started)});
@@ -59,8 +58,7 @@ var jsPsychBoundaryJudgement = (function (jspsych) {
         button.onclick=function(){if(phase==='answer')finish(button.dataset.response,'button');};
       });
       async function play(){
-        q('.play').hidden=true;q('.replay').hidden=true;
-        if(phase==='answer'){replays++;setAnswers(false);if(clock)clock.pause();}
+        q('.play').hidden=true;
         phase='playing';status('Watch the clip.');
         try {await video.play();}
         catch(error){
@@ -71,7 +69,6 @@ var jsPsychBoundaryJudgement = (function (jspsych) {
         }
       }
       q('.play').onclick=function(){if(phase==='blocked'){stopClock();play();}};
-      q('.replay').onclick=function(){if(phase==='answer'){video.currentTime=0;play();}};
       video.addEventListener('canplay',function(){if(phase==='loading')play();});
       video.addEventListener('playing',function(){
         if(playbackStarted===null) playbackStarted=performance.now();
@@ -82,14 +79,12 @@ var jsPsychBoundaryJudgement = (function (jspsych) {
         if(phase!=='playing') return;
         playedFully=true;phase='answer';setAnswers(true);
         status('Was there an event boundary in this clip? Press F or J, or click a button.');
-        if(trial.allow_replay) q('.replay').hidden=false;
-        if(answerOpened===null){answerOpened=performance.now();startClock('response',eventBoundaryLimits.response,eventBoundaryLimits.responseWarning);}
-        else if(clock) clock.resume();
+        answerOpened=performance.now();startClock('response',eventBoundaryLimits.response,eventBoundaryLimits.responseWarning);
       });
       video.addEventListener('error',function(){
         if(phase==='finished') return;
         mediaError=video.error ? 'media_error_'+video.error.code : 'playback_failed';
-        phase='error';stopClock();setAnswers(false);q('.play').hidden=true;q('.replay').hidden=true;
+        phase='error';stopClock();setAnswers(false);q('.play').hidden=true;
         q('.error').hidden=false;status('');
       });
       q('.retry').onclick=function(){
@@ -107,8 +102,7 @@ var jsPsychBoundaryJudgement = (function (jspsych) {
     // Returns the address to play: a downloaded copy when ready, else video_url.
     source:{type:jspsych.ParameterType.FUNCTION,default:null},
     heading:{type:jspsych.ParameterType.STRING,default:'Clip'},
-    progress:{type:jspsych.ParameterType.FLOAT,default:null},
-    allow_replay:{type:jspsych.ParameterType.BOOL,default:false}
+    progress:{type:jspsych.ParameterType.FLOAT,default:null}
   }};
   BoundaryJudgementPlugin.answers=answers;
   return BoundaryJudgementPlugin;
