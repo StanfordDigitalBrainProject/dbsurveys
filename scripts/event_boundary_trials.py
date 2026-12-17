@@ -14,10 +14,10 @@ judgements made against another build. Every clip is written without sound.
 
 Two seeds drive the build. The public `--seed` (recorded in `lists.json`) fixes
 which no-proposal windows are sampled. A separate private ID seed, read from
-`--id-seed-file` or the EVENT_BOUNDARY_ID_SEED environment variable and never
-committed, fixes the trial IDs and the composition and order of the lists. So
-the public code, the public seed and the served files cannot tell which trial
-IDs hold a proposed transition.
+`--id-seed-file` and never committed, fixes the trial IDs and the composition
+and order of the lists. Each clip's lists are drawn at random, never as a fixed
+run, so the public code, the public seed and the served files cannot tell which
+trial IDs hold a proposed transition.
 
 Proposal frames are indices into each video's own frames, so a proposal's time
 is `frame / fps` at that video's frame rate. Requires ffmpeg and ffprobe.
@@ -53,7 +53,6 @@ KEY_FIELDS = (
     'trial_id', 'source', 'block', 'video', 'candidate_frame', 'candidate_time',
     'context_seconds', 'clip_start', 'clip_end', 'cut_offset_s', 'fps', 'video_duration',
     'footage', 'proposals_in_window')
-ID_SEED_VARIABLE = 'EVENT_BOUNDARY_ID_SEED'
 
 
 def probe(path):
@@ -260,17 +259,26 @@ def proposals_in_window(trial, aliases, times, videos):
 
 
 def deal(ids, judges, list_count, rng):
-    """Each id goes to `judges` different lists; list sizes differ by at most one."""
+    """Each id goes to `judges` different lists; list sizes differ by at most one.
+    Lists are drawn at random in proportion to the room each has left, taking
+    every list whose room equals the ids still to deal, so no fixed pattern of
+    lists marks which ids were dealt together."""
     if judges > list_count:
         raise SystemExit('Lists per trial (--judges) cannot exceed the number of lists.')
     order = list(ids)
     rng.shuffle(order)
+    total = len(order) * judges
+    room = [total // list_count + (i < total % list_count) for i in range(list_count)]
+    rng.shuffle(room)
     lists = [[] for _ in range(list_count)]
-    slot = 0
-    for trial in order:
-        for _ in range(judges):
-            lists[slot % list_count].append(trial)
-            slot += 1
+    for left, trial in zip(range(len(order), 0, -1), order):
+        chosen = [i for i in range(list_count) if room[i] == left]
+        while len(chosen) < judges:
+            open_lists = [i for i in range(list_count) if room[i] and i not in chosen]
+            chosen.append(rng.choices(open_lists, weights=[room[i] for i in open_lists])[0])
+        for i in chosen:
+            room[i] -= 1
+            lists[i].append(trial)
     return lists
 
 
@@ -307,9 +315,11 @@ def build_lists(main, attention_ids, judges, per_list, seed):
     # Pair the largest candidate share with the smallest foil share.
     f_lists.sort(key=len)
     c_order = sorted(range(list_count), key=lambda i: -len(c_lists[i]))
+    pairs = [(c_lists[index], f_lists[rank]) for rank, index in enumerate(c_order)]
+    rng.shuffle(pairs)
     lists = []
-    for rank, index in enumerate(c_order):
-        trials = arrange(c_lists[index] + f_lists[rank], video_of, rng)
+    for c_list, f_list in pairs:
+        trials = arrange(c_list + f_list, video_of, rng)
         checks = list(attention_ids)
         rng.shuffle(checks)
         total = len(trials) + len(checks)
@@ -379,7 +389,7 @@ def build(inputs, out, selection, context=1.5, judges=5, per_list=35, seed='even
           study_id='event-boundary-pilot-v1', size=(1280, 720), crf=23, media=True, jobs=None, id_seed=None):
     out = Path(out)
     if not id_seed or not str(id_seed).strip():
-        raise SystemExit(f'A private ID seed is required (--id-seed-file or {ID_SEED_VARIABLE}).')
+        raise SystemExit('A private ID seed is required (--id-seed-file).')
     if str(id_seed) == str(seed):
         raise SystemExit('The private ID seed must differ from the public seed.')
     if out.resolve().is_relative_to(REPOSITORY):
@@ -462,8 +472,6 @@ def build(inputs, out, selection, context=1.5, judges=5, per_list=35, seed='even
         writer = csv.DictWriter(handle, fieldnames=KEY_FIELDS + ('build_id',))
         writer.writeheader()
         writer.writerows(key_rows)
-    file_hashes = {path.relative_to(out).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-                   for path in sorted(out.rglob('*')) if path.is_file()}
     reasons = {}
     for item in skipped:
         reasons[item['reason']] = reasons.get(item['reason'], 0) + 1
@@ -500,8 +508,7 @@ def build(inputs, out, selection, context=1.5, judges=5, per_list=35, seed='even
         clip_bytes=dict(total=sum(sizes.values()), main_min=min((sizes[t['video_url']] for t in main), default=None),
                         main_max=max((sizes[t['video_url']] for t in main), default=None),
                         main_mean=round(sum(sizes[t['video_url']] for t in main) / len(main)) if sizes else None)
-        if sizes else None,
-        sha256=file_hashes)
+        if sizes else None)
     write_json(out / 'build-report.json', report)
     return manifest, bundle, report, key_rows
 
@@ -526,9 +533,8 @@ def main(argv=None):
                              'foils match it (default 35)')
     parser.add_argument('--seed', default='event-boundary-v1',
                         help='public seed for sampling no-proposal windows, recorded in lists.json')
-    parser.add_argument('--id-seed-file', type=Path,
-                        help=f'private file holding the seed for trial IDs and lists; never commit it '
-                             f'(default: the {ID_SEED_VARIABLE} environment variable)')
+    parser.add_argument('--id-seed-file', type=Path, required=True,
+                        help='private file holding the seed for trial IDs and lists; never commit it')
     parser.add_argument('--study-id', default='event-boundary-pilot-v1')
     parser.add_argument('--size', default='1280x720', help='output frame size (default 1280x720)')
     parser.add_argument('--crf', type=int, default=23)
@@ -539,7 +545,7 @@ def main(argv=None):
         if not shutil.which(tool):
             raise SystemExit(f'{tool} is required')
     width, height = (int(n) for n in args.size.lower().split('x'))
-    id_seed = args.id_seed_file.read_text().strip() if args.id_seed_file else os.environ.get(ID_SEED_VARIABLE)
+    id_seed = args.id_seed_file.read_text().strip()
     _, _, report, _ = build(args.inputs, args.out, json.loads(args.selection.read_text()), context=args.context,
                             judges=args.judges, per_list=args.candidates_per_list, seed=args.seed,
                             study_id=args.study_id, size=(width, height), crf=args.crf,

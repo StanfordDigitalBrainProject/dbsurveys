@@ -1,6 +1,7 @@
 """Event boundary trial builder and scoring, on synthetic media and records only."""
 import csv
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -189,8 +190,6 @@ class BuilderTest(unittest.TestCase):
                 trials.build(self.inputs, Path(other) / 'b', synthetic.SELECTION, seed='test', media=False,
                              id_seed=missing)
         self.assertNotIn(synthetic.ID_SEED, json.dumps(self.report), 'only a fingerprint of the private seed')
-        self.assertEqual(sorted(self.report['sha256']), sorted(
-            p.relative_to(self.out).as_posix() for p in self.out.rglob('*') if p.is_file() and p.name != 'build-report.json'))
 
     def test_context_is_one_setting_of_at_least_one_second(self):
         with tempfile.TemporaryDirectory() as other:
@@ -252,6 +251,32 @@ class ListDealingTest(unittest.TestCase):
         lists, count = trials.build_lists(main, ['attention-1', 'attention-2', 'attention-3', 'attention-4'], 5, 35, 's')
         self.assertEqual((count, {len(l['trial_ids']) for l in lists}), (6, {74}))
         self.assertEqual(trials.build_lists(main78, ['attention-1'], 5, 35, 's')[1], 12)
+
+    def test_which_lists_a_clip_sits_on_does_not_reveal_its_source(self):
+        # Equal numbers of each kind, so with no leak every set of lists holds
+        # both kinds equally often across private seeds (a chi-square near its
+        # degrees of freedom). Dealing each kind in fixed runs gave runs that
+        # held 7 of one kind for every 6 of the other, whatever the seed.
+        main = [dict(trial_id=f'c{i}', source='pixel_cut', block='b', video=f'v{i}') for i in range(52)]
+        main += [dict(trial_id=f'f{i}', source='foil', block='b', video=f'w{i}') for i in range(52)]
+        source = {t['trial_id']: t['source'] for t in main}
+        counts = {}
+        for seed in range(100):
+            lists, count = trials.build_lists(main, ['attention-1'], 5, 35, f'private-{seed}')
+            self.assertEqual(count, 8)
+            self.assertEqual({len(l['trial_ids']) for l in lists}, {66}, '65 research clips and the check per list')
+            member = {}
+            for l in lists:
+                for trial_id in l['trial_ids']:
+                    member.setdefault(trial_id, set()).add(l['list_id'])
+            for trial_id, kind in source.items():
+                self.assertEqual(len(member[trial_id]), 5)
+                cell = counts.setdefault(frozenset(member[trial_id]), {'pixel_cut': 0, 'foil': 0})
+                cell[kind] += 1
+        chi2 = sum((c['pixel_cut'] - c['foil']) ** 2 / (c['pixel_cut'] + c['foil']) for c in counts.values())
+        df = len(counts) - 1
+        self.assertGreater(len(counts), 8, 'no fixed runs of lists')
+        self.assertLess(chi2, df + 4 * math.sqrt(2 * df), (chi2, df))
 
 
 def row(clip, response, role='main', **changes):
