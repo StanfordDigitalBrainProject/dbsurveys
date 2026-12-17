@@ -6,20 +6,20 @@ per video) and `<inputs>/videos/**/<block>/<video>.mp4`, plus a private
 selection file naming the practice, example and attention-check clips. Writes
 the served study into `<out>/study/` (`manifest.json`, `lists.json`, `clips/`,
 holding only neutral trial IDs, clip addresses and the practice and
-attention-check answers) and, beside it, the private `key.csv` (every trial's
-source, video, times and cut properties, by trial ID) and `build-report.json`.
-Only `study/` goes to the study address; the scoring script reads `key.csv`.
+attention-check answers) and, beside it, the private `key.csv` (each trial's
+source, video, cut time and clip, by trial ID) and `build-report.json`. Only
+`study/` goes to the study address; the scoring script reads `key.csv`. The
+manifest and every key row carry the same `build_id`, so scoring can refuse
+judgements made against another build.
 
 Cut frames are indices into each video's own frames, so a cut's time is
 `frame / fps` at that video's frame rate. Requires ffmpeg and ffprobe.
 Standard library only.
-
-`--extra-candidates` reads a second proposal file (JSON lines from other
-signals). Foils keep clear of those times; they never become trials.
 """
 import argparse
 import concurrent.futures
 import csv
+import hashlib
 import json
 import math
 import os
@@ -32,7 +32,7 @@ from pathlib import Path
 
 FORMAT_VERSION = 1
 RESPONSES = ('boundary', 'no_boundary')
-# A foil window must be this far (seconds) from every proposed cut and from both
+# A foil window must be this far (seconds) from every pixel cut and from both
 # clip edges; never less than the context, so a foil clip never holds a cut.
 FOIL_MARGIN = 1.5
 # A candidate's cut must be at least this far (seconds) from both ends of its clip.
@@ -40,9 +40,7 @@ EDGE_MARGIN = 1.0
 # The private key: everything about a trial except what the browser needs.
 KEY_FIELDS = (
     'trial_id', 'source', 'block', 'video', 'candidate_frame', 'candidate_time',
-    'context_seconds', 'clip_start', 'clip_end', 'cut_offset_s', 'fps', 'video_duration', 'video_has_cuts',
-    'video_cut_count', 'cut_index', 'time_since_previous_cut', 'time_to_next_cut',
-    'segment_before', 'segment_after', 'nearest_cut_distance', 'cuts_in_window')
+    'context_seconds', 'clip_start', 'clip_end', 'cut_offset_s', 'fps', 'video_duration')
 
 
 def probe(path):
@@ -84,29 +82,10 @@ def read_cuts(inputs):
     return videos, params
 
 
-def read_extra(path, videos):
-    """Second proposal file (JSON lines with block, video, frame and time_s).
-    Each frame must match its stated time within one frame at the video's rate.
-    Returns {(block, video): [time, ...]}."""
-    extra = {}
-    for number, line in enumerate(Path(path).read_text().splitlines(), 1):
-        if not line.strip():
-            continue
-        row = json.loads(line)
-        key = (str(row['block']), str(row['video']))
-        if key not in videos:
-            raise SystemExit(f'{path}:{number} names unknown video {key_name(key)}')
-        fps, frame, stated = videos[key]['fps'], int(row['frame']), float(row['time_s'])
-        if abs(frame / fps - stated) > 1 / fps + 1e-6:
-            raise SystemExit(f'{path}:{number}: frame {frame} at {fps:.3f} fps does not match time {stated:.3f} s')
-        extra.setdefault(key, []).append(frame / fps)
-    return extra
-
-
-def proposal_times(videos, extra, aliases):
-    """Every proposed time per video, pixel cuts and extra proposals alike, with
-    alias proposals mapped onto their source footage (alias t is source t + offset)."""
-    times = {key: cut_times(entry) + extra.get(key, []) for key, entry in videos.items()}
+def all_cut_times(videos, aliases):
+    """Every pixel cut per video, with alias cuts mapped onto their source
+    footage (alias t is source t + offset)."""
+    times = {key: cut_times(entry) for key, entry in videos.items()}
     for alias, (source, offset) in aliases.items():
         times[source] = times[source] + [t + offset for t in times[alias]]
     return {key: sorted(values) for key, values in times.items()}
@@ -149,24 +128,6 @@ def selection_items(selection):
             yield item
 
 
-def describe(entry, t, start, end, times):
-    """Cut properties at time t in the clip from `start` to `end`; `times` are
-    the video's proposed cut times."""
-    before = [c for c in times if c < t - 1e-6]
-    after = [c for c in times if c > t + 1e-6]
-    previous = before[-1] if before else None
-    following = after[0] if after else None
-    return dict(
-        video_has_cuts=bool(times), video_cut_count=len(times),
-        time_since_previous_cut=round(t - previous, 4) if previous is not None else None,
-        time_to_next_cut=round(following - t, 4) if following is not None else None,
-        segment_before=round(t - (previous if previous is not None else 0.0), 4),
-        segment_after=round((following if following is not None else entry['duration']) - t, 4),
-        nearest_cut_distance=round(min((abs(c - t) for c in times), default=math.inf), 4)
-        if times else None,
-        cuts_in_window=sum(1 for c in times if start - 1e-6 <= c <= end + 1e-6))
-
-
 def window(t, start, length):
     """Clip fields for a clip of `length` seconds from `start` holding time t."""
     return dict(clip_start=round(start, 4), clip_end=round(start + length, 4), cut_offset_s=round(t - start, 4))
@@ -179,12 +140,11 @@ def candidates(videos, context, aliases, held):
     kept, skipped = [], []
     length = 2 * context
     for key, entry in sorted(videos.items()):
-        times = cut_times(entry)
         duration = entry['duration']
-        for index, frame in enumerate(entry['cut_frames']):
+        for frame in entry['cut_frames']:
             t = frame / entry['fps']
             record = dict(source='pixel_cut', block=key[0], video=key[1], candidate_frame=frame,
-                          candidate_time=round(t, 4), cut_index=index + 1)
+                          candidate_time=round(t, 4))
             reason = None
             if key in held:
                 reason = 'reserved_footage'
@@ -201,31 +161,28 @@ def candidates(videos, context, aliases, held):
                 skipped.append(dict(record, reason=reason))
                 continue
             record.update(window(t, min(max(t - context, 0.0), duration - length), length))
-            record.update(describe(entry, t, record['clip_start'], record['clip_end'], times))
             kept.append(record)
     return kept, skipped
 
 
-def foil_intervals(entry, margin, times=None):
-    """Open ranges of centre times at least `margin` from every proposed time
-    (default: the video's pixel cuts) and from both clip edges."""
+def foil_intervals(entry, margin, times):
+    """Open ranges of centre times at least `margin` from every time in `times`
+    and from both clip edges."""
     lo, hi = margin, entry['duration'] - margin
     if hi <= lo:
         return []
     ranges = [(lo, hi)]
-    for c in cut_times(entry) if times is None else times:
+    for c in times:
         ranges = [part for a, b in ranges for part in ((a, min(b, c - margin)), (max(a, c + margin), b))
                   if part[1] - part[0] > 1e-6]
     return ranges
 
 
-def foils(videos, count, context, aliases, held, rng, times=None):
-    """`count` windows away from every proposed time (`times`, per video; default
-    the pixel cuts). Each pass takes one window per video, alternating between
-    videos with and without cuts. Aliases are skipped: their footage is already
-    in their source video."""
+def foils(videos, count, context, aliases, held, rng, times):
+    """`count` windows away from every pixel cut (`times`, per video). Each pass
+    takes one window per video, alternating between videos with and without
+    cuts. Aliases are skipped: their footage is already in their source video."""
     margin = max(FOIL_MARGIN, context)
-    times = times or {key: cut_times(entry) for key, entry in videos.items()}
     pools = {True: [], False: []}
     for key, entry in sorted(videos.items()):
         if key in held or key in aliases:
@@ -268,7 +225,6 @@ def foils(videos, count, context, aliases, held, rng, times=None):
             record = dict(source='foil', block=key[0], video=key[1], candidate_frame=frame,
                           candidate_time=round(t, 4), cut_index=None)
             record.update(window(t, t - context, 2 * context))
-            record.update(describe(entry, t, record['clip_start'], record['clip_end'], cut_times(entry)))
             chosen.append(record)
             progress = True
         if not progress:
@@ -394,8 +350,7 @@ def selected_clip(item, kind, videos, index):
 
 
 def build(inputs, out, selection, context=1.5, judges=5, per_list=35, seed='event-boundary-v1',
-          study_id='event-boundary-pilot-v1', size=(1280, 720), crf=23, media=True, jobs=None, extra=None):
-    """`extra` is an optional second proposal file whose times keep foils away."""
+          study_id='event-boundary-pilot-v1', size=(1280, 720), crf=23, media=True, jobs=None):
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f'{out} is not empty; choose a new folder.')
@@ -408,11 +363,10 @@ def build(inputs, out, selection, context=1.5, judges=5, per_list=35, seed='even
     for alias, (source, _) in aliases.items():
         if alias not in videos or source not in videos:
             raise SystemExit(f'same_footage names an unknown video: {key_name(alias)}')
-    extra_proposals = read_extra(extra, videos) if extra else {}
     used, held = reserved_videos(selection, aliases)
     kept, skipped = candidates(videos, context, aliases, held)
     rng = random.Random(f'{seed}:foils')
-    excluded = proposal_times(videos, extra_proposals, aliases)
+    excluded = all_cut_times(videos, aliases)
     foil_records = foils(videos, len(kept), context, aliases, held, rng, excluded)
     main = kept + foil_records
     random.Random(f'{seed}:ids').shuffle(main)
@@ -426,6 +380,9 @@ def build(inputs, out, selection, context=1.5, judges=5, per_list=35, seed='even
         trial['video_duration'] = round(entry['duration'], 4)
     main.sort(key=lambda t: t['trial_id'])
     key_rows = [{field: trial.get(field) for field in KEY_FIELDS} for trial in main]
+    build_id = hashlib.sha256(json.dumps([study_id, key_rows], sort_keys=True).encode()).hexdigest()[:16]
+    for row in key_rows:
+        row['build_id'] = build_id
     picked = {kind: [] for kind in ('examples', 'practice', 'attention_checks')}
     selected = {kind: [] for kind in picked}
     jobs_list = []
@@ -458,14 +415,15 @@ def build(inputs, out, selection, context=1.5, judges=5, per_list=35, seed='even
             expected = sum(seg[3] for seg in segs)
             if abs(seconds - expected) > 0.15:
                 raise SystemExit(f'{url} lasts {seconds:.2f} s, expected {expected:.2f} s')
-    manifest = dict(format_version=FORMAT_VERSION, study_id=study_id, base_url='./', context_seconds=context,
+    manifest = dict(format_version=FORMAT_VERSION, study_id=study_id, build_id=build_id, base_url='./',
+                    context_seconds=context,
                     clip_size=f'{size[0]}x{size[1]}', examples=picked['examples'], practice=picked['practice'],
                     attention_checks=picked['attention_checks'], trials=served)
     bundle = dict(study_id=study_id, seed=seed, judges_per_trial=judges, lists=lists)
     write_json(served_dir / 'manifest.json', manifest)
     write_json(served_dir / 'lists.json', bundle)
     with open(out / 'key.csv', 'w', newline='') as handle:
-        writer = csv.DictWriter(handle, fieldnames=KEY_FIELDS)
+        writer = csv.DictWriter(handle, fieldnames=KEY_FIELDS + ('build_id',))
         writer.writeheader()
         writer.writerows(key_rows)
     reasons = {}
@@ -476,7 +434,7 @@ def build(inputs, out, selection, context=1.5, judges=5, per_list=35, seed='even
         by_source[trial['source']] = by_source.get(trial['source'], 0) + 1
     lengths = [len(l['trial_ids']) for l in lists]
     report = dict(
-        study_id=study_id, seed=seed, context_seconds=context, judges_per_trial=judges,
+        study_id=study_id, build_id=build_id, seed=seed, context_seconds=context, judges_per_trial=judges,
         candidates_per_list_target=per_list, detector=params,
         videos=len(videos), videos_with_cuts=sum(bool(v['cut_frames']) for v in videos.values()),
         proposed_cuts=sum(len(v['cut_frames']) for v in videos.values()),
@@ -486,13 +444,12 @@ def build(inputs, out, selection, context=1.5, judges=5, per_list=35, seed='even
                              and v['num_cuts'] != len(v['cut_frames'])],
         frame_rates=sorted({round(v['fps'], 3) for v in videos.values()}),
         videos_without_audio=[key_name(k) for k, v in sorted(videos.items()) if not v['has_audio']],
-        extra_file=Path(extra).name if extra else None,
-        extra_proposals=sum(len(v) for v in extra_proposals.values()),
-        candidates=len(kept), candidates_with_shifted_clip=sum(c['cut_offset_s'] != context for c in kept), foils=len(foil_records), trials_by_source=by_source,
-        nearest_foil_to_proposal=round(min((abs(f['candidate_time'] - t) for f in foil_records
-                                            for t in excluded[(f['block'], f['video'])]), default=math.inf), 4)
+        candidates=len(kept), candidates_with_shifted_clip=sum(c['cut_offset_s'] != context for c in kept),
+        foils=len(foil_records), trials_by_source=by_source,
+        nearest_foil_to_cut=round(min((abs(f['candidate_time'] - t) for f in foil_records
+                                       for t in excluded[(f['block'], f['video'])]), default=math.inf), 4)
         if any(excluded[(f['block'], f['video'])] for f in foil_records) else None,
-        foils_from_videos_with_cuts=sum(f['video_has_cuts'] for f in foil_records),
+        foils_from_videos_with_cuts=sum(bool(videos[(f['block'], f['video'])]['cut_frames']) for f in foil_records),
         skipped=reasons, skipped_candidates=skipped,
         reserved_videos=sorted(key_name(k) for k in used),
         held_out_videos=sorted(key_name(k) for k in held),
@@ -527,8 +484,6 @@ def main(argv=None):
     parser.add_argument('--crf', type=int, default=23)
     parser.add_argument('--jobs', type=int, help='parallel encodes (default: half the CPUs)')
     parser.add_argument('--no-media', action='store_true', help='write manifest and lists only')
-    parser.add_argument('--extra-candidates', type=Path,
-                        help='second proposal file (JSON lines); its times keep foils away')
     args = parser.parse_args(argv)
     for tool in ('ffmpeg', 'ffprobe'):
         if not shutil.which(tool):
@@ -537,10 +492,10 @@ def main(argv=None):
     _, _, report, _ = build(args.inputs, args.out, json.loads(args.selection.read_text()), context=args.context,
                             judges=args.judges, per_list=args.candidates_per_list, seed=args.seed,
                             study_id=args.study_id, size=(width, height), crf=args.crf,
-                            media=not args.no_media, jobs=args.jobs, extra=args.extra_candidates)
-    summary = {k: report[k] for k in ('proposed_cuts', 'extra_proposals', 'trials_by_source', 'skipped',
+                            media=not args.no_media, jobs=args.jobs)
+    summary = {k: report[k] for k in ('build_id', 'proposed_cuts', 'trials_by_source', 'skipped',
                                       'candidates_with_shifted_clip', 'lists', 'list_lengths',
-                                      'nearest_foil_to_proposal')}
+                                      'nearest_foil_to_cut')}
     print(json.dumps(summary))
 
 

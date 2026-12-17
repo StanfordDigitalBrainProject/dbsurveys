@@ -93,9 +93,9 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
   function idleGate(){return {timeline:[{type:jsPsychEventBoundaryIdleEnd,end:function(display){session.end(display,'clip_timeout_limit');}}],conditional_function:session.ended};}
   jsPsych.data.addProperties({exp_id:'event_boundary_pilot', PROLIFIC_PID:pid,
     STUDY_ID:params.get('STUDY_ID'), SESSION_ID:params.get('SESSION_ID'),
-    study_id:manifest.study_id, list_id:assignment.list.list_id, list_seed:bundle.seed,
+    study_id:manifest.study_id, build_id:manifest.build_id, list_id:assignment.list.list_id, list_seed:bundle.seed,
     assignment_mode:assignment.mode, group_index:assignment.group_index, list_length:list.length,
-    allow_replay:replay, completion_bonus_usd:bonus});
+    allow_replay:replay});
   var answerLabel={boundary:'Event boundary',no_boundary:'No event boundary'};
   var scores={practice:[],attention:[]};
 

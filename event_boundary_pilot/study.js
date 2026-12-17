@@ -26,7 +26,7 @@
     mediaURL(clip.video_url, base);
   }
   function validateManifest(manifest, manifestURL) {
-    if (!manifest || manifest.format_version !== 1 || !text(manifest.study_id) || !text(manifest.base_url)) {
+    if (!manifest || manifest.format_version !== 1 || !text(manifest.study_id) || !text(manifest.build_id) || !text(manifest.base_url)) {
       throw new Error('Not an event boundary study manifest (format_version 1).');
     }
     var base = mediaURL(manifest.base_url, manifestURL), ids = new Set();

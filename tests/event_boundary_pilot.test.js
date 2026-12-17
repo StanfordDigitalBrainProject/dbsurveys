@@ -54,7 +54,7 @@ test('the deploy config loads every experiment file in order, and the default st
 test('manifest and lists are validated before anything is shown', () => {
   assert.equal(study.validateManifest(manifest, manifestURL), manifest);
   assert.equal(study.validateLists(manifest, bundle), bundle);
-  for (const mutate of [m => { m.format_version = 2; },
+  for (const mutate of [m => { m.format_version = 2; }, m => { delete m.build_id; },
     m => { m.trials[1].trial_id = m.trials[0].trial_id; }, m => { delete m.trials[0].video_url; },
     m => { m.practice = m.practice.slice(0, 1); },
     m => { m.attention_checks = []; }, m => { delete m.practice[0].feedback; },
@@ -97,6 +97,7 @@ test('group_index picks the list in turn, then the Prolific ID hash, then a rand
   assert.equal(added.assignment_mode, 'deploy_group_index');
   assert.equal(added.PROLIFIC_PID, 'pp'); assert.equal(added.STUDY_ID, 's');
   assert.equal(added.list_length, bundle.lists[1].trial_ids.length);
+  assert.equal(added.build_id, manifest.build_id, 'every row names the build its clip IDs belong to');
 });
 
 test('instructions define an event boundary, describe camera views neutrally, and show the two examples before practice', () => {
@@ -199,7 +200,7 @@ test('the large frame fits the window', () => {
   assert.ok([[1000, 520], [1366, 640], [1920, 1080]].every(([w, h]) => width(w, h) <= w - 64 && width(w, h) * 9 / 16 <= h - 230 || width(w, h) === 480));
 });
 
-test('the configured completion bonus is promised in the instructions and on the final page, and recorded', () => {
+test('the configured completion bonus is promised in the instructions and on the final page', () => {
   const {context, added} = runtime();
   assert.equal(context.eventBoundaryPilotSettings.completion_bonus_usd, 0.8);
   context.eventBoundaryPilotSettings.completion_bonus_usd = 1.25;
@@ -214,7 +215,6 @@ test('the configured completion bonus is promised in the instructions and on the
   assert.ok(instructions[0].includes(promise));
   assert.ok(end.includes(promise));
   assert.deepEqual(screens.filter(text => /\$|bonus|\bpa(y|id)\b|reward/i.test(text)), [instructions[0], end]);
-  assert.equal(added.completion_bonus_usd, 1.25);
 });
 
 test('consent comes first and renders the protocol 79011 text word for word', () => {

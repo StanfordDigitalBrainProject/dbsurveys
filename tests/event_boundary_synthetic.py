@@ -29,15 +29,6 @@ VIDEOS = [
 ]
 # 9002/v51 is the last 4 s of 9001/v01: its cut at 1.0 s repeats v01's 5.0 s cut.
 ALIAS = ('9002', 'v51', '9001', 'v01', 4.0)
-# A second proposal file from other signals: (block, video, frame, signal). Foils keep clear of them.
-EXTRA = [
-    ('9001', 'v01', 150, 'semantic'),   # 6.0 s
-    ('9001', 'v04', 100, 'semantic'),   # 4.0 s in a video without cuts
-    ('9001', 'v05', 60, 'visual'),      # 2.0 s at 30 fps
-    ('9001', 'v06', 12, 'semantic'),    # 0.48 s
-    ('9001', 'v09', 25, 'semantic'),    # practice footage
-    ('9002', 'v51', 50, 'semantic'),    # 2.0 s in the alias = v01 at 6.0 s
-]
 # Alternating dark and light shots, so every cut changes brightness strongly.
 COLOURS = ['0x1f3a93', '0xf2d22e', '0x2e7d32', '0xf28fb0', '0x5e2a84', '0xb8e0f0']
 
@@ -107,19 +98,6 @@ def make_inputs(root):
         (root / 'cuts' / 'x' / f'{name}.json').write_text(json.dumps(
             {'block': name, 'preset': 'synthetic', 'params': {'pixel_threshold': 40.0}, 'videos': videos}))
     return root
-
-
-def write_extra(path):
-    """Writes EXTRA as JSON lines in the shape of the private proposal file."""
-    fps = {(block, video): rate for block, video, rate, _, _ in VIDEOS}
-    fps[ALIAS[:2]] = fps[ALIAS[2:4]]
-    lines = []
-    for n, (block, video, frame, signal) in enumerate(EXTRA):
-        lines.append(json.dumps({'block': block, 'video': video, 'frame': frame, 'signal': signal,
-                                 'time_s': round(frame / fps[(block, video)], 4), 'score': 0.5 + n / 100,
-                                 'id': f'x/{block}/{video}/{signal}/{n:03d}'}))
-    Path(path).write_text('\n'.join(lines) + '\n')
-    return Path(path)
 
 
 def build_fixture(out):

@@ -6,7 +6,8 @@ var eventBoundaryPilotAssetBase = new URL('.', document.currentScript.src).href;
    A local page may set window.eventBoundaryPilotStudyBase first (the private demo does).
    allow_replay shows a "Watch again" button after each clip.
    completion_bonus_usd is the bonus promised in the instructions and on the
-   final page; it is paid through Prolific from the scoring script's bonus list. */
+   final page; the operator pays it through Prolific from the scoring script's
+   bonus list, giving the same amount as --bonus-usd. */
 var eventBoundaryPilotSettings = {
   study_base: (typeof window !== 'undefined' && window.eventBoundaryPilotStudyBase) || 'fixture/',
   allow_replay: false,

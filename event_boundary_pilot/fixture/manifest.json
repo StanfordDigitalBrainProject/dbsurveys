@@ -1,6 +1,7 @@
 {
  "format_version": 1,
  "study_id": "event-boundary-fixture-v1",
+ "build_id": "35778e245873c4fb",
  "base_url": "./",
  "context_seconds": 1.5,
  "clip_size": "640x360",

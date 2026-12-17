@@ -67,20 +67,18 @@ class BuilderTest(unittest.TestCase):
         self.assertEqual((v01['clip_start'], v01['clip_end'], v01['cut_offset_s']), (0.5, 3.5, 1.5))
         self.assertEqual(self.report['candidates_with_shifted_clip'], 1)
 
-    def test_trials_record_the_required_fields_and_cut_properties(self):
+    def test_the_key_records_the_cut_time_and_clip_for_one_build(self):
+        with open(self.out / 'key.csv', newline='') as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertEqual(list(rows[0]), ['trial_id', 'source', 'block', 'video', 'candidate_frame', 'candidate_time',
+                                         'context_seconds', 'clip_start', 'clip_end', 'cut_offset_s', 'fps',
+                                         'video_duration', 'build_id'])
+        self.assertEqual([row['trial_id'] for row in rows], [t['trial_id'] for t in self.key])
+        self.assertEqual({row['build_id'] for row in rows}, {self.manifest['build_id']})
         for trial in self.key:
-            for field in ('block', 'video', 'candidate_time', 'candidate_frame', 'source', 'context_seconds',
-                          'cut_offset_s'):
-                self.assertIsNotNone(trial[field], field)
             self.assertAlmostEqual(trial['clip_end'] - trial['clip_start'], 3.0, places=3)
             self.assertGreaterEqual(trial['cut_offset_s'], 1.0)
             self.assertLessEqual(trial['cut_offset_s'], 2.0)
-        first = next(t for t in self.key if t['video'] == 'v01' and t['candidate_time'] == 5.0)
-        self.assertEqual((first['time_since_previous_cut'], first['segment_before'], first['segment_after']), (3.0, 3.0, 3.0))
-        self.assertIsNone(first['time_to_next_cut'])
-        self.assertEqual(first['cut_index'], 2)
-        with open(self.out / 'key.csv', newline='') as handle:
-            self.assertEqual([row['trial_id'] for row in csv.DictReader(handle)], [t['trial_id'] for t in self.key])
 
     def test_served_files_hold_only_what_the_browser_needs(self):
         served = self.out / 'study'
@@ -98,16 +96,22 @@ class BuilderTest(unittest.TestCase):
         self.assertEqual(self.report['selected_clips']['practice'][0]['segments'],
                          synthetic.SELECTION['practice'][0]['segments'], 'the selection stays in the private report')
         self.assertNotIn('9001', (served / 'manifest.json').read_text() + (served / 'lists.json').read_text())
+        self.assertEqual(sorted(k for k in manifest if not isinstance(manifest[k], list)),
+                         ['base_url', 'build_id', 'clip_size', 'context_seconds', 'format_version', 'study_id'])
 
     def test_foils_match_candidates_and_stay_clear_of_cuts_and_edges(self):
+        cuts = {}
+        for block, video, _, shots, _ in synthetic.VIDEOS:
+            cuts[(block, video)] = [sum(shots[:i + 1]) for i in range(len(shots) - 1)]
         foils = [t for t in self.key if t['source'] == 'foil']
         self.assertEqual(len(foils), 5)
-        self.assertTrue(any(f['video_has_cuts'] for f in foils) and any(not f['video_has_cuts'] for f in foils))
+        with_cuts = [bool(cuts[(f['block'], f['video'])]) for f in foils]
+        self.assertTrue(any(with_cuts) and not all(with_cuts))
         for foil in foils:
-            self.assertGreaterEqual(foil['nearest_cut_distance'] or 99, 1.5)
+            for cut in cuts[(foil['block'], foil['video'])]:
+                self.assertGreaterEqual(abs(foil['candidate_time'] - cut), 1.5, foil)
             self.assertGreaterEqual(foil['clip_start'], 0)
             self.assertLessEqual(foil['clip_end'], foil['video_duration'] + 1e-6)
-            self.assertEqual(foil['cuts_in_window'], 0)
             self.assertEqual(foil['cut_offset_s'], 1.5, 'foils stay centred')
             self.assertNotIn(foil['video'], ('v08', 'v09', 'v51'), 'no reserved or duplicate footage')
 
@@ -150,12 +154,14 @@ class BuilderTest(unittest.TestCase):
             manifest, bundle, _, key = trials.build(self.inputs, Path(other) / 'b', synthetic.SELECTION, judges=2,
                                                     per_list=2, seed='test', media=False)
         self.assertEqual(manifest['trials'], self.manifest['trials'])
+        self.assertEqual(manifest['build_id'], self.manifest['build_id'])
         self.assertEqual(key, self.key)
         self.assertEqual(bundle, self.bundle)
         with tempfile.TemporaryDirectory() as other:
-            _, changed, _, _ = trials.build(self.inputs, Path(other) / 'b', synthetic.SELECTION, judges=2,
-                                            per_list=2, seed='other', media=False)
+            changed_manifest, changed, _, _ = trials.build(self.inputs, Path(other) / 'b', synthetic.SELECTION,
+                                                           judges=2, per_list=2, seed='other', media=False)
         self.assertNotEqual(changed['lists'], self.bundle['lists'])
+        self.assertNotEqual(changed_manifest['build_id'], self.manifest['build_id'], 'another build, another id')
 
     def test_context_is_one_setting_of_at_least_one_second(self):
         with tempfile.TemporaryDirectory() as other:
@@ -166,39 +172,6 @@ class BuilderTest(unittest.TestCase):
                             for t in key))
         with tempfile.TemporaryDirectory() as other, self.assertRaises(SystemExit):
             trials.build(self.inputs, Path(other) / 'b', synthetic.SELECTION, context=0.8, media=False)
-
-    def extra_build(self):
-        folder = tempfile.mkdtemp(dir=self.tmp.name)
-        extra = synthetic.write_extra(Path(folder) / 'extra.jsonl')
-        return trials.build(self.inputs, Path(folder) / 'b', synthetic.SELECTION, judges=2, per_list=2,
-                            seed='test', media=False, extra=extra)
-
-    def test_extra_proposals_keep_foils_away_and_never_become_trials(self):
-        _, _, report, key = self.extra_build()
-        self.assertEqual({t['source'] for t in key}, {'pixel_cut', 'foil'})
-        self.assertEqual(report['candidates'], 5)
-        self.assertEqual(report['extra_proposals'], 6)
-        alias_block, alias_video, block, video, offset = synthetic.ALIAS
-        rates = {(b, v): rate for b, v, rate, _, _ in synthetic.VIDEOS}
-        proposals = {}
-        for b, v, frame, _ in synthetic.EXTRA:
-            if (b, v) == (alias_block, alias_video):
-                proposals.setdefault((block, video), []).append(frame / rates[(block, video)] + offset)
-            else:
-                proposals.setdefault((b, v), []).append(frame / rates[(b, v)])
-        foils = [t for t in key if t['source'] == 'foil']
-        self.assertEqual(len(foils), 5)
-        for foil in foils:
-            for t in proposals.get((foil['block'], foil['video']), []):
-                self.assertGreaterEqual(abs(foil['candidate_time'] - t), 1.5, foil)
-        self.assertGreaterEqual(report['nearest_foil_to_proposal'], 1.5)
-
-    def test_extra_file_is_checked(self):
-        folder = Path(tempfile.mkdtemp(dir=self.tmp.name))
-        (folder / 'bad.jsonl').write_text(json.dumps({'block': '9001', 'video': 'v04', 'frame': 100,
-                                                      'time_s': 2.0, 'signal': 'semantic'}) + '\n')
-        with self.assertRaises(SystemExit):
-            trials.build(self.inputs, folder / 'b', synthetic.SELECTION, media=False, extra=folder / 'bad.jsonl')
 
     def test_refuses_a_used_folder_and_an_incomplete_selection(self):
         with self.assertRaises(SystemExit):
@@ -237,7 +210,8 @@ class ListDealingTest(unittest.TestCase):
 def row(clip, response, role='main', **changes):
     value = dict(trial_id='boundary_judgement', trial_role=role, exp_stage='practice' if role == 'practice' else 'main',
                  clip_id=clip, response=response, rt=800, timed_out=False, played_fully=True, media_error=None,
-                 list_id='list-01', time_elapsed=500000, expected_response=None if role == 'main' else 'boundary')
+                 list_id='list-01', time_elapsed=500000, expected_response=None if role == 'main' else 'boundary',
+                 build_id='B1')
     value.update(changes)
     return value
 
@@ -251,12 +225,12 @@ def session(name, rows, **changes):
 
 def key(**sources):
     """Key rows: clip id -> source, or a dict of fields including source."""
-    return [dict(trial_id=clip, **(value if isinstance(value, dict) else dict(source=value)))
+    return [dict(trial_id=clip, build_id='B1', **(value if isinstance(value, dict) else dict(source=value)))
             for clip, value in sources.items()]
 
 
 class ScoringTest(unittest.TestCase):
-    def run_scoring(self, sessions, trial_key, **options):
+    def run_scoring(self, sessions, trial_key, bonus_usd=0.8, **options):
         with tempfile.TemporaryDirectory() as tmp:
             export = Path(tmp) / 'export.json'
             export.write_text(json.dumps(sessions))
@@ -266,7 +240,7 @@ class ScoringTest(unittest.TestCase):
                 writer = csv.DictWriter(handle, fieldnames=fields)
                 writer.writeheader()
                 writer.writerows(trial_key)
-            result = scoring.run(export, path, Path(tmp) / 'out', **options)
+            result = scoring.run(export, path, Path(tmp) / 'out', bonus_usd, **options)
             result['report'] = (Path(tmp) / 'out' / 'report.md').read_text()
             result['bonus_file'] = (Path(tmp) / 'out' / 'bonus.csv').read_text()
         return result
@@ -284,21 +258,22 @@ class ScoringTest(unittest.TestCase):
         by_id = {t['trial_id']: t for t in result['trials']}
         self.assertEqual((by_id['c1']['boundary_n'], by_id['c1']['judgements']), (5, 5))
         self.assertAlmostEqual(by_id['c2']['boundary_proportion'], 0.6)
-        low, high = scoring.wilson(3, 5)
-        self.assertAlmostEqual(by_id['c2']['ci_low'], low)
-        self.assertAlmostEqual(by_id['c2']['pairwise_agreement'], (3 * 2 + 2 * 1) / 20)
+        # Wilson (1927) 95% interval for 3 of 5: 0.2307 to 0.8824.
+        self.assertAlmostEqual(by_id['c2']['ci_low'], 0.2307, places=3)
+        self.assertAlmostEqual(by_id['c2']['ci_high'], 0.8824, places=3)
+        self.assertEqual((by_id['c2']['majority'], by_id['f1']['majority']), ('boundary', 'no_boundary'))
         self.assertEqual(by_id['c9']['judgements'], 0, 'unjudged key trials stay visible')
         self.assertIsNone(by_id['c9']['boundary_proportion'])
         sources = {s['source']: s for s in result['sources']}
-        self.assertAlmostEqual(sources['pixel_cut']['pooled_boundary_proportion'], 0.8)
-        self.assertAlmostEqual(sources['foil']['pooled_boundary_proportion'], 0.2)
-        self.assertEqual(sources['pixel_cut']['majority_boundary_trials'], 2)
-        self.assertIsNotNone(sources['all']['fleiss_kappa'])
+        self.assertEqual(list(sources), ['pixel_cut', 'foil'])
+        self.assertEqual((sources['pixel_cut']['majority_boundary_trials'], sources['pixel_cut']['trials_judged'],
+                          sources['pixel_cut']['trials']), (2, 2, 3))
+        self.assertEqual(sources['foil']['majority_boundary_proportion'], 0)
         people_rows = {p['participant']: p for p in result['participants']}
         self.assertEqual(len(people_rows), 5)
-        self.assertTrue(all(p['attention_all_correct'] for p in result['participants']))
+        self.assertTrue(all(p['attention_correct'] == p['attention_total'] == 1 for p in result['participants']))
         self.assertEqual(sorted(p['practice_accuracy'] for p in result['participants']), [0, 1, 1, 1, 1])
-        self.assertIn('Boundary judgements by source', result['report'])
+        self.assertIn('Share of clips a majority judges to be a boundary', result['report'])
 
     def test_the_key_supplies_source_and_unknown_clips_are_excluded(self):
         result = self.run_scoring([session('a', [row('c1', 'boundary'), row('zz', 'boundary')])],
@@ -308,6 +283,19 @@ class ScoringTest(unittest.TestCase):
                          ('pixel_cut', 'v01', True))
         self.assertEqual(by_clip['zz']['exclusion_reason'], 'not_in_key')
         self.assertEqual([t['trial_id'] for t in result['trials']], ['c1'])
+
+    def test_judgements_from_another_build_are_never_joined_to_this_key(self):
+        rows = [row('c1', 'boundary'), row('c2', 'boundary', build_id='B2'), row('c3', 'boundary', build_id=None)]
+        result = self.run_scoring([session('a', rows)], key(c1='pixel_cut', c2='foil', c3='foil'))
+        by_clip = {r['clip_id']: r for r in result['rows']}
+        self.assertTrue(by_clip['c1']['included'])
+        for clip in ('c2', 'c3'):
+            self.assertEqual(by_clip[clip]['exclusion_reason'], 'wrong_build')
+            self.assertIsNone(by_clip[clip]['source'])
+        self.assertEqual({t['trial_id']: t['judgements'] for t in result['trials']}, {'c1': 1, 'c2': 0, 'c3': 0})
+        mixed = key(c1='pixel_cut') + [dict(trial_id='c2', source='foil', build_id='B2')]
+        with self.assertRaises(ValueError):
+            self.run_scoring([session('a', rows)], mixed)
 
     def test_exclusions_never_turn_missing_answers_into_no(self):
         rows = [row('c1', None, timed_out=True), row('c2', 'boundary', played_fully=False),
@@ -341,35 +329,23 @@ class ScoringTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_scoring([dict(finished=True, trialdata=[row('c1', 'boundary')])], key(c1='pixel_cut'))
 
-    def test_dprime_and_property_relations(self):
-        rows = [row(f'c{i}', 'boundary' if i % 4 else 'no_boundary') for i in range(12)]
-        rows += [row(f'f{i}', 'no_boundary') for i in range(12)]
-        trial_key = key(**{f'c{i}': dict(source='pixel_cut', time_since_previous_cut=float(i)) for i in range(12)},
-                        **{f'f{i}': 'foil' for i in range(12)})
-        result = self.run_scoring([session('p', rows)], trial_key)
-        person = result['participants'][0]
-        self.assertAlmostEqual(person['candidate_boundary_rate'], 0.75)
-        # Hautus (1995) log-linear correction: z(9.5 / 13) - z(0.5 / 13) = 0.6151 - (-1.7688).
-        self.assertAlmostEqual(person['dprime'], 2.3839, places=3)
-        props = [p for p in result['properties'] if p['property'] == 'time_since_previous_cut' and p['source'] == 'pixel_cut']
-        self.assertEqual(sum(p['trials'] for p in props), 12)
-        self.assertAlmostEqual(scoring.spearman([1, 2, 3, 4], [10, 20, 30, 40]), 1.0)
-        self.assertAlmostEqual(scoring.spearman([1, 2, 3, 4], [4, 3, 2, 1]), -1.0)
-        self.assertIsNone(scoring.spearman([1, 2], [1, 2]))
-
-    def test_completion_bonus_goes_to_finished_sessions_with_three_of_four_attention_checks(self):
+    def test_completion_bonus_goes_to_finished_sessions_at_the_operator_amount(self):
         def person(name, correct, **changes):
             checks = [row(f'a{n}', 'boundary' if n < correct else 'no_boundary', role='attention_check')
                       for n in range(4)]
-            rows = [dict(r, PROLIFIC_PID=f'PID-{name}', completion_bonus_usd=0.8) for r in [row('c1', 'boundary')] + checks]
+            rows = [dict(r, PROLIFIC_PID=f'PID-{name}', completion_bonus_usd=50) for r in [row('c1', 'boundary')] + checks]
             return session(name, rows, **changes)
-        people = [person('all', 4), person('three', 3), person('two', 2),
-                  person('unfinished', 4, finished=False, trialdata=[row('c1', 'boundary', PROLIFIC_PID='PID-unfinished',
-                                                                         completion_bonus_usd=0.8)])]
-        result = self.run_scoring(people, key(c1='pixel_cut'))
-        self.assertEqual(sorted(result['bonus_file'].splitlines()), ['PID-all,0.80', 'PID-three,0.80'])
+        people = [person('all', 4), person('none', 0),
+                  person('unfinished', 4, finished=False, trialdata=[row('c1', 'boundary', PROLIFIC_PID='PID-unfinished')]),
+                  person('idle', 4, trialdata=[row('c1', 'boundary', PROLIFIC_PID='PID-idle'),
+                                               dict(trial_id='inactivity_end', ended_early=True)])]
+        result = self.run_scoring(people, key(c1='pixel_cut'), bonus_usd=0.8)
+        self.assertEqual(sorted(result['bonus_file'].splitlines()), ['PID-all,0.80', 'PID-none,0.80'],
+                         'finishing is the only rule, and the amount recorded by the browser is ignored')
         self.assertEqual(sum(p['bonus_eligible'] for p in result['participants']), 2)
         self.assertIn('Completion bonus', result['report'])
+        with self.assertRaises(SystemExit):
+            self.run_scoring(people, key(c1='pixel_cut'), bonus_usd=0)
 
 
 class DemoServerTest(unittest.TestCase):
