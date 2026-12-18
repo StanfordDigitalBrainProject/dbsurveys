@@ -37,13 +37,14 @@ function timeline(options = {}) {
   return {context, added, written, nodes, flat: nodes.flatMap(n => n.timeline || [n])};
 }
 
-test('the deploy config loads every experiment file in order, and the default study is the fixture', () => {
+test('the deploy config loads every experiment file in order, and the default study is the hosted build', () => {
   assert.equal(config.exp_id, 'event_boundary_pilot');
   assert.equal(config.time, 10);
   for (const file of config.run.filter(f => !f.startsWith('static/'))) assert.ok(fs.existsSync(path.join(dir, file)), file);
   assert.ok(config.run.indexOf('consent.js') < config.run.indexOf('experiment.js'));
   const {context} = runtime();
-  assert.equal(context.eventBoundaryPilotSettings.study_base, 'fixture/');
+  assert.equal(context.eventBoundaryPilotSettings.study_base,
+    'https://storage.googleapis.com/dbp-survey-media-b50153f8/event_boundary_pilot/b5a2191546280d05/');
   assert.equal(runtime({studyBase: '/study/'}).context.eventBoundaryPilotSettings.study_base, '/study/');
   assert.equal(typeof context.event_boundary_pilot_init, 'function');
   context.event_boundary_pilot_init();

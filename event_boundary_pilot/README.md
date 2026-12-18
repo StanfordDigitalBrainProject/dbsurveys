@@ -84,14 +84,14 @@ They follow `video_rating_pilot`, and live in `eventBoundaryLimits` in `helpers.
 ```
 event_boundary_pilot/
   config.json                  run assets for the host; estimated time 10 minutes
-  stimuli.js                   study address (study_base) and completion_bonus_usd
+  stimuli.js                   study address (study_base, the hosted build) and completion_bonus_usd
   study.js                     manifest and list validation, list assignment (also used by Node tests)
   helpers.js                   time limits, timer, frame size, clip prefetching
   plugin-boundary-judgement.js one trial: autoplay, two answers, timeouts, media errors
   consent.js                   IRB 79011 text, identical to video_rating_pilot/consent.js
   experiment.js                loading, consent, instructions, examples, practice, main list, inactivity endings
   style.css
-  fixture/                     synthetic study (CC0 test-pattern clips) used by default and by the tests
+  fixture/                     synthetic study (CC0 test-pattern clips) used by the tests
 scripts/event_boundary_trials.py      trial builder (Python 3.10+, ffmpeg)
 scripts/serve_event_boundary_demo.py  private local demo server
 analysis/event_boundary.py            scoring (python3 -m analysis.event_boundary)
@@ -102,7 +102,17 @@ tests/event_boundary_synthetic.py     synthetic inputs; rebuilds the fixture
 
 ## The study address
 
-The experiment loads `manifest.json` and `lists.json` from **one folder**, `study_base` in `stimuli.js`. Each clip path in the manifest resolves against the manifest's `base_url` (`./`, the same folder). The default `fixture/` is the synthetic study in this repository. Before launch, upload the build's `study/` folder, and only that folder, to a plain public HTTP(S) address, as for `video_rating_pilot`. Then set `study_base` to that address; nothing else changes. Addresses with credentials, query strings or fragments are rejected.
+The experiment loads `manifest.json` and `lists.json` from **one folder**, `study_base` in `stimuli.js`. Each clip path in the manifest resolves against the manifest's `base_url` (`./`, the same folder). Addresses with credentials, query strings or fragments are rejected. The synthetic study in `fixture/` is for the tests and is not the default.
+
+**Where the build is served.** The current build is served from the public survey media bucket that also holds the `video_rating_pilot` clips, at
+
+```
+https://storage.googleapis.com/dbp-survey-media-b50153f8/event_boundary_pilot/<build_id>/
+```
+
+with `<build_id>` the manifest's `build_id`. `study_base` points there. Only the build's `study/` folder is uploaded: `manifest.json`, `lists.json` and `clips/`, never `key.csv` or `build-report.json`. Upload JSON as `application/json` and clips as `video/mp4`.
+
+**A new build gets a new folder.** Never overwrite or delete a served build, because sessions already recorded name its `build_id`. Upload the new build's `study/` folder under its own `build_id`, then change `study_base` to that folder in a new commit, and pin the dbdeploy study to that commit.
 
 The served files say nothing about the answer or the dataset. A main trial is only `trial_id` (`t001`, `t002`, …) and `video_url` (`clips/t001.mp4`). Examples, practice clips and control items also carry their intended answer, and examples and practice clips their caption or feedback, because the page shows them or records whether an answer matches. The manifest's `build_id` is a fingerprint of the build's key; every recorded row carries it.
 
