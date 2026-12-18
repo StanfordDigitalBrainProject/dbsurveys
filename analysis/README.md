@@ -1,5 +1,7 @@
 # Overlay validation analysis
 
+The event boundary pilot has its own scorer, `python3 -m analysis.event_boundary`; see [event_boundary_pilot/README.md](../event_boundary_pilot/README.md#scoring).
+
 Run from the repository root with Python 3.10 or newer. No packages need installing:
 
 ```sh

@@ -1,0 +1,257 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const study = require('../event_boundary_pilot/study.js');
+
+const dir = path.join(__dirname, '..', 'event_boundary_pilot');
+const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'fixture', 'manifest.json')));
+const bundle = JSON.parse(fs.readFileSync(path.join(dir, 'fixture', 'lists.json')));
+const config = JSON.parse(fs.readFileSync(path.join(dir, 'config.json')))[0];
+const clone = value => structuredClone(value);
+const manifestURL = 'https://media.example/study/manifest.json';
+
+function runtime({search = '', efVars, studyBase} = {}) {
+  const added = {}, written = [];
+  const data = {addProperties: p => Object.assign(added, p), write: d => written.push(d),
+    addDataToLastTrial: d => Object.assign(written[written.length - 1], d),
+    get: () => ({last: () => ({values: () => [added.lastTrial]})})};
+  const context = vm.createContext({URL, URLSearchParams, Map, Set, fetch, structuredClone,
+    jsPsychModule: {ParameterType: {FUNCTION: 'function', STRING: 'string', FLOAT: 'float', BOOL: 'bool'}},
+    document: {currentScript: {src: 'https://deploy.example/exp/stimuli.js'}},
+    window: {location: {search}, innerWidth: 1280, innerHeight: 800, matchMedia: () => ({matches: true}), efVars,
+      eventBoundaryPilotStudyBase: studyBase},
+    jsPsych: {data}, jsPsychInstructions: 'instructions', jsPsychHtmlButtonResponse: 'buttons', jsPsychCallFunction: 'call'});
+  for (const file of config.run.filter(f => f.endsWith('.js') && !f.startsWith('static/'))) {
+    vm.runInContext(fs.readFileSync(path.join(dir, file), 'utf8'), context, {filename: file});
+  }
+  return {context, added, written};
+}
+
+function timeline(options = {}) {
+  const {context, added, written} = runtime(options);
+  const nodes = Array.from(context.eventBoundaryPilotTimeline(manifest, bundle,
+    new URLSearchParams(options.search || ''), manifestURL));
+  return {context, added, written, nodes, flat: nodes.flatMap(n => n.timeline || [n])};
+}
+
+test('the deploy config loads every experiment file in order, and the default study is the fixture', () => {
+  assert.equal(config.exp_id, 'event_boundary_pilot');
+  assert.equal(config.time, 10);
+  for (const file of config.run.filter(f => !f.startsWith('static/'))) assert.ok(fs.existsSync(path.join(dir, file)), file);
+  assert.ok(config.run.indexOf('consent.js') < config.run.indexOf('experiment.js'));
+  const {context} = runtime();
+  assert.equal(context.eventBoundaryPilotSettings.study_base, 'fixture/');
+  assert.equal(runtime({studyBase: '/study/'}).context.eventBoundaryPilotSettings.study_base, '/study/');
+  assert.equal(typeof context.event_boundary_pilot_init, 'function');
+  context.event_boundary_pilot_init();
+  assert.equal(context.event_boundary_pilot_experiment.length, 1);
+});
+
+test('manifest and lists are validated before anything is shown', () => {
+  assert.equal(study.validateManifest(manifest, manifestURL), manifest);
+  assert.equal(study.validateLists(manifest, bundle), bundle);
+  for (const mutate of [m => { m.format_version = 2; }, m => { delete m.build_id; },
+    m => { m.trials[1].trial_id = m.trials[0].trial_id; }, m => { delete m.trials[0].video_url; },
+    m => { m.practice = m.practice.slice(0, 1); },
+    m => { m.attention_checks = []; }, m => { delete m.practice[0].feedback; },
+    m => { m.examples[0].expected_response = 'maybe'; },
+    m => { m.trials[0].video_url = 'https://u:p@example.org/a.mp4'; },
+    m => { m.trials[0].video_url = 'clip.mp4?token=x'; }, m => { m.base_url = 'file:///tmp/'; }]) {
+    const m = clone(manifest); mutate(m);
+    assert.throws(() => study.validateManifest(m, manifestURL));
+  }
+  for (const mutate of [b => { b.study_id = 'stale'; }, b => { b.lists[0].trial_ids.push('missing'); },
+    b => { b.lists[0].trial_ids.push(b.lists[0].trial_ids[0]); }, b => { b.lists[1].list_id = b.lists[0].list_id; },
+    b => { b.lists[0].trial_ids.push(manifest.practice[0].trial_id); }]) {
+    const b = clone(bundle); mutate(b);
+    assert.throws(() => study.validateLists(manifest, b));
+  }
+});
+
+test('the fixture judges each trial twice, with every attention check in each list, and serves no answer key', () => {
+  const counts = {};
+  for (const trial of manifest.trials) assert.deepEqual(Object.keys(trial).sort(), ['trial_id', 'video_url']);
+  for (const list of bundle.lists) {
+    for (const check of manifest.attention_checks) assert.ok(list.trial_ids.includes(check.trial_id));
+    for (const id of list.trial_ids) counts[id] = (counts[id] || 0) + 1;
+  }
+  for (const trial of manifest.trials) assert.equal(counts[trial.trial_id], bundle.judges_per_trial);
+});
+
+test('group_index picks the list in turn, then the Prolific ID hash, then a random preview list', () => {
+  for (const [value, index] of [[0, 0], [3, 1], ['4', 0]]) {
+    const a = study.assignList(bundle, {groupIndex: value});
+    assert.equal(a.list, bundle.lists[index]); assert.equal(a.mode, 'deploy_group_index');
+  }
+  for (const bad of [-1, 1.5, 'x', '', null, undefined]) {
+    const a = study.assignList(bundle, {groupIndex: bad, pid: 'person'});
+    assert.equal(a.mode, 'participant_hash'); assert.equal(a.list, bundle.lists[study.hash('person') % 2]);
+  }
+  assert.equal(study.assignList(bundle, {rng: () => 0.99}).list, bundle.lists[1]);
+  const {added} = timeline({search: '?PROLIFIC_PID=pp&STUDY_ID=s&SESSION_ID=x', efVars: {group_index: 5}});
+  assert.equal(added.list_id, bundle.lists[1].list_id);
+  assert.equal(added.assignment_mode, 'deploy_group_index');
+  assert.equal(added.PROLIFIC_PID, 'pp'); assert.equal(added.STUDY_ID, 's');
+  assert.equal(added.list_length, bundle.lists[1].trial_ids.length);
+  assert.equal(added.build_id, manifest.build_id, 'every row names the build its clip IDs belong to');
+  assert.ok(!('allow_replay' in added), 'each clip plays once; there is no replay setting');
+});
+
+test('instructions define an event boundary, describe camera views neutrally, and show the two examples before practice', () => {
+  const {flat} = timeline();
+  assert.equal(flat[0].data.trial_id, 'consent');
+  const pages = flat.find(n => n.type === 'instructions').pages.join(' ');
+  assert.match(pages, /one natural and meaningful unit of activity ends and another begins/);
+  assert.match(pages, /There are no right or wrong answers\. Use your own judgment/);
+  assert.doesNotMatch(pages, /Apart from the practice/, 'practice is not presented as having right answers');
+  assert.match(pages, /A change of camera view can happen within the same activity or at the start of a new one/);
+  assert.doesNotMatch(pages, /not automatically/);
+  assert.match(pages, /Steps are timed; if the study is left idle, it ends and cannot be completed/);
+  const examples = flat.filter(n => n.data && n.data.trial_id === 'example');
+  assert.equal(examples.length, manifest.examples.length);
+  manifest.examples.forEach((clip, i) => {
+    assert.ok(examples[i].stimulus.includes('https://media.example/study/' + clip.video_url), 'media from the study address');
+    assert.ok(examples[i].stimulus.includes(clip.caption.slice(0, 30)));
+  });
+  const how = flat.find(n => n.data && n.data.trial_id === 'how_to_answer').stimulus;
+  assert.match(how, /<kbd>F<\/kbd>.*Event boundary.*<kbd>J<\/kbd>.*No event boundary/s);
+  const order = flat.map(n => n.data && (n.data.trial_id === 'boundary_judgement' ? n.data.trial_role : n.data.trial_id)).filter(Boolean);
+  assert.ok(order.indexOf('how_to_answer') < order.indexOf('practice'));
+  assert.ok(order.lastIndexOf('example') < order.indexOf('how_to_answer'));
+});
+
+test('practice has feedback after each clip; the main list follows with a halfway break and a save after each clip', () => {
+  const {nodes, flat, added} = timeline({efVars: {group_index: 0}});
+  const clips = flat.filter(n => n.data && n.data.trial_id === 'boundary_judgement');
+  const practice = clips.filter(n => n.data.trial_role === 'practice');
+  assert.deepEqual(practice.map(n => n.data.clip_id), manifest.practice.map(p => p.trial_id));
+  assert.ok(practice.every(n => n.progress === null && n.heading.startsWith('Practice ')));
+  const main = clips.filter(n => n.data.exp_stage === 'main');
+  assert.deepEqual(main.map(n => n.data.clip_id), bundle.lists[0].trial_ids);
+  assert.deepEqual(main.map(n => n.data.list_position), main.map((_, i) => i + 1));
+  assert.ok(main.every(n => /^Clip \d+ of \d+$/.test(n.heading)));
+  const feedback = nodes.filter(n => n.timeline && n.timeline[0].data && n.timeline[0].data.trial_id === 'practice_feedback');
+  assert.equal(feedback.length, manifest.practice.length);
+  const breakIndex = flat.findIndex(n => n.data && n.data.trial_id === 'break');
+  const firstMain = flat.indexOf(main[0]);
+  assert.equal(flat.slice(firstMain, breakIndex).filter(n => main.includes(n)).length, Math.floor(main.length / 2));
+  const saves = flat.filter(n => n.type === 'call');
+  assert.equal(saves.length, main.length);
+  const trial = main.find(n => n.data.trial_role === 'main');
+  const source = manifest.trials.find(t => t.trial_id === trial.data.clip_id);
+  assert.equal(trial.video_url, 'https://media.example/study/' + source.video_url);
+  const checks = main.filter(n => n.data.trial_role === 'attention_check');
+  assert.equal(checks.length, manifest.attention_checks.length);
+  assert.ok(checks.every(n => n.data.expected_response && !('source' in n.data)), 'attention checks are recorded apart');
+  assert.equal(flat[flat.length - 1].data.trial_id, 'end');
+  assert.equal(added.study_id, manifest.study_id);
+});
+
+test('practice and check answers are compared with the intended answer for description; three timed-out clips end the session', () => {
+  const {nodes, flat, added} = timeline({efVars: {group_index: 0}});
+  const clips = flat.filter(n => n.data && n.data.trial_id === 'boundary_judgement');
+  const practice = clips[0], expected = practice.data.expected_response;
+  const right = {...practice.data, response: expected, timed_out: false};
+  practice.on_finish(right); assert.equal(right.matches_expected, true); assert.ok(!('correct' in right));
+  const wrong = {...practice.data, response: expected === 'boundary' ? 'no_boundary' : 'boundary', timed_out: false};
+  practice.on_finish(wrong); assert.equal(wrong.matches_expected, false);
+  const main = clips.find(n => n.data.trial_role === 'main');
+  const answered = {...main.data, response: 'boundary', timed_out: false};
+  main.on_finish(answered); assert.equal(answered.matches_expected, undefined, 'main trials have no intended answer');
+  const gate = nodes.find(n => n.conditional_function && n.timeline[0].end);
+  assert.equal(gate.conditional_function(), false);
+  for (let i = 0; i < 3; i++) {
+    const idle = {...main.data, response: null, timed_out: true, timeout_step: 'response'};
+    main.on_finish(idle);
+    assert.equal(idle.matches_expected, undefined);
+    assert.equal(idle.timed_out_clip_count, i + 1);
+  }
+  assert.equal(gate.conditional_function(), true);
+  assert.equal(added.early_end_reason, 'clip_timeout_limit');
+  const end = flat[flat.length - 1], row = {};
+  end.on_finish(row);
+  assert.deepEqual({...row}, {practice_total: 2, practice_matching_count: 1, attention_total: 0, attention_matching_count: 0});
+});
+
+test('practice feedback shows both answers and our reason without grading, including timeouts and failed playback', () => {
+  const {nodes, added, context} = timeline();
+  const screens = nodes.filter(n => n.timeline && n.timeline[0].data && n.timeline[0].data.trial_id === 'practice_feedback');
+  const clip = manifest.practice[0], page = screens[0].timeline[0];
+  const label = {boundary: 'Event boundary', no_boundary: 'No event boundary'};
+  const other = clip.expected_response === 'boundary' ? 'no_boundary' : 'boundary';
+  const verdicts = /correct|wrong|not quite|right answer|✓|✗/i;
+  added.lastTrial = {response: clip.expected_response, matches_expected: true, media_error: null};
+  assert.ok(page.stimulus().includes('You answered: <strong>' + label[clip.expected_response] + '</strong>'));
+  assert.ok(page.stimulus().includes('Our answer: <strong>' + label[clip.expected_response] + '</strong>'));
+  assert.ok(page.stimulus().includes(context.eventBoundaryPilot.escape(clip.feedback)));
+  assert.doesNotMatch(page.stimulus(), verdicts);
+  added.lastTrial = {response: other, matches_expected: false, media_error: null};
+  assert.ok(page.stimulus().includes('You answered: <strong>' + label[other] + '</strong>'));
+  assert.doesNotMatch(page.stimulus(), verdicts);
+  added.lastTrial = {response: null, matches_expected: null, media_error: null};
+  assert.match(page.stimulus(), /No answer was recorded in time/);
+  added.lastTrial = {response: null, media_error: 'media_error_4'};
+  assert.match(page.stimulus(), /could not play/);
+});
+
+test('every clip plays muted, and captions and feedback describe the clip without a camera-cut rule', () => {
+  const {flat, context} = timeline();
+  for (const example of flat.filter(n => n.data && n.data.trial_id === 'example')) assert.match(example.stimulus, /<video[^>]* muted/);
+  const elements = {};
+  const display = {innerHTML: '', querySelectorAll: () => [],
+    querySelector: s => elements[s] || (elements[s] = {style: {}, dataset: {}, addEventListener() {}, pause() {}, load() {}})};
+  context.document.addEventListener = context.document.removeEventListener = () => {};
+  context.performance = {now: () => 0};
+  new context.jsPsychBoundaryJudgement({finishTrial() {}}).trial(display,
+    {video_url: manifest.trials[0].video_url, source: null, heading: 'Clip', progress: null});
+  const tag = display.innerHTML.match(/<video\b([^>]*)>/);
+  assert.ok(tag, 'the trial renders a video element');
+  const attributes = tag[1].trim().split(/\s+/).map(a => a.split('=')[0]);
+  assert.ok(attributes.includes('muted') || elements.video.muted === true, 'the trial video is muted');
+  assert.equal(elements.video.src, manifest.trials[0].video_url);
+  for (const clip of manifest.examples.concat(manifest.practice)) {
+    assert.doesNotMatch(clip.caption || clip.feedback, /camera|cut alone|not an event boundary/i);
+  }
+});
+
+test('the large frame fits the window', () => {
+  const {context} = runtime();
+  const width = context.eventBoundaryPilot.frameWidth;
+  assert.equal(width(1000, 520), 512);
+  assert.equal(width(1920, 1080), 1280);
+  assert.equal(width(1366, 640), 720);
+  assert.equal(width(1000, 300), 480, 'never below 480 px');
+  assert.ok([[1000, 520], [1366, 640], [1920, 1080]].every(([w, h]) => width(w, h) <= w - 64 && width(w, h) * 9 / 16 <= h - 230 || width(w, h) === 480));
+});
+
+test('the configured completion bonus is promised in the instructions and on the final page', () => {
+  const {context, added} = runtime();
+  assert.equal(context.eventBoundaryPilotSettings.completion_bonus_usd, 0.8);
+  context.eventBoundaryPilotSettings.completion_bonus_usd = 1.25;
+  added.lastTrial = {response: 'boundary', matches_expected: true, media_error: null};
+  const flat = Array.from(context.eventBoundaryPilotTimeline(manifest, bundle, new URLSearchParams(''), manifestURL))
+    .flatMap(n => n.timeline || [n]);
+  const screens = flat.slice(1).flatMap(n => [...(n.pages || []),
+    typeof n.stimulus === 'function' ? n.stimulus() : n.stimulus || '']);
+  const promise = 'you will receive a bonus of $1.25 for completing all clips';
+  const instructions = flat.find(n => n.type === 'instructions').pages;
+  const end = flat[flat.length - 1].stimulus;
+  assert.ok(instructions[0].includes(promise));
+  assert.ok(end.includes(promise));
+  assert.deepEqual(screens.filter(text => /\$|bonus|\bpa(y|id)\b|reward/i.test(text)), [instructions[0], end]);
+});
+
+test('consent comes first and renders the protocol 79011 text word for word', () => {
+  const {context} = runtime();
+  const raw = context.eventBoundaryPilotConsentText;
+  const original = fs.readFileSync(path.join(__dirname, '..', 'video_rating_pilot', 'consent.js'), 'utf8');
+  assert.ok(original.includes(raw.trim()), 'identical to the video_rating_pilot protocol text');
+  const html = context.eventBoundaryConsentHTML(raw);
+  const text = html.replace(/<br>/g, '\n').replace(/<\/p><p>/g, '\n\n').replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  const words = t => t.split(/\s+/).filter(Boolean);
+  assert.deepEqual(words(text), words(raw));
+});
