@@ -209,7 +209,7 @@ The input can be a dbdeploy export folder, Experiment Factory result JSON, or th
 The scorer follows the [analysis plan](#analysis-plan). A main-trial row is excluded when its `build_id` differs from the key's (`wrong_build`), when its `clip_id` is not in the key (`not_in_key`), or when the clip timed out, failed to play, did not play fully or was not answered. `--include-partial` also scores valid trials of unfinished sessions, as a sensitivity check written to a separate folder.
 
 - `report.md`: the question and its scope, the primary difference with its interval, the three robustness checks, the leave-one-video-out range, valid judgements by list, the secondary majority measure, and participant summaries.
-- `contrast.csv`: the primary difference and each robustness check, with both means, the 95% resampling interval in percentage points, and the clips and judgements behind each.
+- `contrast.csv`: the primary difference and each robustness check, with both means, the 95% resampling interval in percentage points, and the clips and judgements behind each. For the shared-video check, `videos` counts the contributing videos and `videos_eligible` those that supply both kinds of clip.
 - `leave_one_video_out.csv`: the primary difference without each source video, and its shift.
 - `coverage.csv`: participants and included and excluded judgements by list and kind of clip.
 - `trials.csv`: per research clip, including clips nobody judged, the number of judgements, the proportion judging a boundary with a 95% Wilson interval, and the majority answer.
