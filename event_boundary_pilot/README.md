@@ -52,7 +52,7 @@ This plan is fixed before any data are seen. `python3 -m analysis.event_boundary
 
 1. **Single-proposal windows only.** Only proposal clips holding exactly one proposed transition (37 of 52), against all no-proposal clips.
 2. **Without the largest video.** Without the one source video that supplies the most proposal clips (ten of 52 in the current build), dropping its clips of both kinds.
-3. **Within shared videos.** Only source videos that supply both kinds of clip (18 videos, 22 proposal and 18 no-proposal clips). Clips are averaged within each video first, then videos are averaged with equal weight.
+3. **Within shared videos.** Only source videos that supply both kinds of clip (18 videos, 22 proposal and 18 no-proposal clips). Clips are averaged within each video first, then videos are averaged with equal weight. A video enters only when at least one clip of each kind has a valid judgement; the report says how many of the eligible videos contributed ("N of M videos contributed"), and the row's clip and judgement counts cover only the contributing videos.
 
 **Secondary measure.** For each clip, the share judging a boundary with a 95% Wilson interval, and the majority answer. For each kind of clip, the share of judged clips that a strict majority calls a boundary, with ties in the denominator. This Wilson interval treats clips as independent, which shared viewers and source videos do not justify.
 
@@ -226,7 +226,7 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 python3 -m tests.event_boundary_synthetic event_boundary_pilot/fixture   # rebuild the fixture
 ```
 
-The builder tests generate synthetic videos with known cuts at 25 and 30 fps, plus an excerpt video, a video without sound and a video shorter than a clip. On real encodes, they check the proposal time at the native frame rate, the skip reasons, the shifted clip of a proposal near the end, foil distances, that the served files hold only trial IDs, clip addresses and the practice and control answers, the key with its `footage`, `proposals_in_window` and `build_id`, list balance, that the public seed alone reproduces neither the trial labels nor the lists, that which lists a clip sits on does not reveal its kind across private seeds, letterboxing, that no clip has sound, faststart, and that the cut lands at `cut_offset_s`. They skip without ffmpeg. The scoring tests check the primary difference, its participant-resampling interval, the robustness checks and the leave-one-video-out shifts on hand-made records.
+The builder tests generate synthetic videos with known cuts at 25 and 30 fps, plus an excerpt video, a video without sound and a video shorter than a clip. On real encodes, they check the proposal time at the native frame rate, the skip reasons, the shifted clip of a proposal near the end, foil distances, that the served files hold only trial IDs, clip addresses and the practice and control answers, the key with its `footage`, `proposals_in_window` and `build_id`, list balance, that the public seed alone reproduces neither the trial labels nor the lists, that which lists a clip sits on does not reveal its kind across private seeds, letterboxing, that no clip has sound, faststart, and that the cut lands at `cut_offset_s`. They skip without ffmpeg. The scoring tests check the primary difference, its participant-resampling interval, the robustness checks (including a shared video with no judged no-proposal clip, which must not count as contributing) and the leave-one-video-out shifts on hand-made records.
 
 ## Fixture provenance
 
