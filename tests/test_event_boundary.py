@@ -401,22 +401,25 @@ class ScoringTest(unittest.TestCase):
 
     def test_shared_video_coverage_counts_only_videos_with_both_kinds_judged(self):
         # v1 and v2 each supply both kinds of clip, but v2's only no-proposal clip f2 is never judged,
-        # so only v1 enters the shared-video estimate and its coverage counts.
+        # so only v1 enters the shared-video estimate and its coverage counts. v1's own unjudged clips,
+        # c4 and f3, stay in the clip totals as missing.
         people = [session(f'p{i}', [row('c1', 'boundary'), row('c3', 'no_boundary'),
                                     row('f1', 'no_boundary' if i else 'boundary'), row('c2', 'boundary')])
                   for i in range(2)]
         trial_key = key(c1=dict(source='pixel_cut', footage='b/v1'), c3=dict(source='pixel_cut', footage='b/v1'),
-                        f1=dict(source='foil', footage='b/v1'),
+                        c4=dict(source='pixel_cut', footage='b/v1'),
+                        f1=dict(source='foil', footage='b/v1'), f3=dict(source='foil', footage='b/v1'),
                         c2=dict(source='pixel_cut', footage='b/v2'), f2=dict(source='foil', footage='b/v2'))
         result = self.run_scoring(people, trial_key)
         shared = {c['analysis']: c for c in result['contrasts']}['shared_videos']
         self.assertEqual((shared['videos'], shared['videos_eligible']), (1, 2))
-        self.assertEqual((shared['proposal_clips'], shared['proposal_clips_judged']), (2, 2))
-        self.assertEqual((shared['no_proposal_clips'], shared['no_proposal_clips_judged']), (1, 1))
+        self.assertEqual((shared['proposal_clips'], shared['proposal_clips_judged']), (3, 2))
+        self.assertEqual((shared['no_proposal_clips'], shared['no_proposal_clips_judged']), (2, 1))
         self.assertEqual((shared['proposal_judgements'], shared['no_proposal_judgements']), (4, 2))
         # v1 alone: proposals 1/2 against 1/2, so the estimate itself is unchanged by v2.
         self.assertAlmostEqual(shared['difference_pp'], 0.0)
-        self.assertIn('(1 of 2 videos contributed)', result['report'])
+        line = next(x for x in result['report'].splitlines() if '(1 of 2 videos contributed)' in x)
+        self.assertIn('| 2/3 and 1/2 |', line)
 
     def test_resampling_keeps_each_list_and_each_participant_together(self):
         design = scoring.Design({'c1': dict(source='pixel_cut'), 'f1': dict(source='foil')})

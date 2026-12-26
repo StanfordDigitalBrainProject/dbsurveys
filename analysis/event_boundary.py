@@ -40,7 +40,7 @@ from .__main__ import write_csv
 from .loader import boolean, decode, input_files, number, timestamp
 from .scoring import wilson
 
-METHOD_VERSION = 'event-boundary-analysis-v3'
+METHOD_VERSION = 'event-boundary-analysis-v4'
 REPOSITORY = Path(__file__).resolve().parents[1]
 RESPONSES = ('boundary', 'no_boundary')
 # Trial sources in report order: proposed transitions, then clips with no proposal.
@@ -360,9 +360,9 @@ def contrast_rows(design, trials, people, resamples=RESAMPLES):
     for name, description in ANALYSES:
         means, diff = design.contrast(name, fractions)
         if name == 'shared_videos':
-            # Count only the videos, clips and judgements that entered the estimate.
+            # Every key clip of the videos that entered the estimate, judged or not.
             contributing = design.contributing(fractions)
-            clips = {s: [t for groups in contributing.values() for t in groups[s]] for s in SOURCES}
+            clips = {s: [t for video in contributing for t in design.shared[video][s]] for s in SOURCES}
         else:
             clips = design.clips(name) or {s: [] for s in SOURCES}
         values = draws[name]
