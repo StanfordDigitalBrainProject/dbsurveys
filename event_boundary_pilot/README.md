@@ -52,7 +52,7 @@ This plan is fixed before any data are seen. `python3 -m analysis.event_boundary
 
 1. **Single-proposal windows only.** Only proposal clips holding exactly one proposed transition (37 of 52), against all no-proposal clips.
 2. **Without the largest video.** Without the one source video that supplies the most proposal clips (ten of 52 in the current build), dropping its clips of both kinds.
-3. **Within shared videos.** Only source videos that supply both kinds of clip (18 videos, 22 proposal and 18 no-proposal clips). Clips are averaged within each video first, then videos are averaged with equal weight.
+3. **Within shared videos.** Only source videos that supply both kinds of clip (18 videos, 22 proposal and 18 no-proposal clips). Clips are averaged within each video first, then videos are averaged with equal weight. A video enters only when at least one clip of each kind has a valid judgement; the report says how many of the eligible videos contributed ("N of M videos contributed"), and the row's clip and judgement counts cover only the contributing videos.
 
 **Secondary measure.** For each clip, the share judging a boundary with a 95% Wilson interval, and the majority answer. For each kind of clip, the share of judged clips that a strict majority calls a boundary, with ties in the denominator. This Wilson interval treats clips as independent, which shared viewers and source videos do not justify.
 
@@ -209,7 +209,7 @@ The input can be a dbdeploy export folder, Experiment Factory result JSON, or th
 The scorer follows the [analysis plan](#analysis-plan). A main-trial row is excluded when its `build_id` differs from the key's (`wrong_build`), when its `clip_id` is not in the key (`not_in_key`), or when the clip timed out, failed to play, did not play fully or was not answered. `--include-partial` also scores valid trials of unfinished sessions, as a sensitivity check written to a separate folder.
 
 - `report.md`: the question and its scope, the primary difference with its interval, the three robustness checks, the leave-one-video-out range, valid judgements by list, the secondary majority measure, and participant summaries.
-- `contrast.csv`: the primary difference and each robustness check, with both means, the 95% resampling interval in percentage points, and the clips and judgements behind each.
+- `contrast.csv`: the primary difference and each robustness check, with both means, the 95% resampling interval in percentage points, and the clips and judgements behind each. For the shared-video check, `videos` counts the contributing videos and `videos_eligible` those that supply both kinds of clip.
 - `leave_one_video_out.csv`: the primary difference without each source video, and its shift.
 - `coverage.csv`: participants and included and excluded judgements by list and kind of clip.
 - `trials.csv`: per research clip, including clips nobody judged, the number of judgements, the proportion judging a boundary with a 95% Wilson interval, and the majority answer.
@@ -226,7 +226,7 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 python3 -m tests.event_boundary_synthetic event_boundary_pilot/fixture   # rebuild the fixture
 ```
 
-The builder tests generate synthetic videos with known cuts at 25 and 30 fps, plus an excerpt video, a video without sound and a video shorter than a clip. On real encodes, they check the proposal time at the native frame rate, the skip reasons, the shifted clip of a proposal near the end, foil distances, that the served files hold only trial IDs, clip addresses and the practice and control answers, the key with its `footage`, `proposals_in_window` and `build_id`, list balance, that the public seed alone reproduces neither the trial labels nor the lists, that which lists a clip sits on does not reveal its kind across private seeds, letterboxing, that no clip has sound, faststart, and that the cut lands at `cut_offset_s`. They skip without ffmpeg. The scoring tests check the primary difference, its participant-resampling interval, the robustness checks and the leave-one-video-out shifts on hand-made records.
+The builder tests generate synthetic videos with known cuts at 25 and 30 fps, plus an excerpt video, a video without sound and a video shorter than a clip. On real encodes, they check the proposal time at the native frame rate, the skip reasons, the shifted clip of a proposal near the end, foil distances, that the served files hold only trial IDs, clip addresses and the practice and control answers, the key with its `footage`, `proposals_in_window` and `build_id`, list balance, that the public seed alone reproduces neither the trial labels nor the lists, that which lists a clip sits on does not reveal its kind across private seeds, letterboxing, that no clip has sound, faststart, and that the cut lands at `cut_offset_s`. They skip without ffmpeg. The scoring tests check the primary difference, its participant-resampling interval, the robustness checks (including a shared video with no judged no-proposal clip, which must not count as contributing) and the leave-one-video-out shifts on hand-made records.
 
 ## Fixture provenance
 

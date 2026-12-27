@@ -40,7 +40,7 @@ from .__main__ import write_csv
 from .loader import boolean, decode, input_files, number, timestamp
 from .scoring import wilson
 
-METHOD_VERSION = 'event-boundary-analysis-v3'
+METHOD_VERSION = 'event-boundary-analysis-v4'
 REPOSITORY = Path(__file__).resolve().parents[1]
 RESPONSES = ('boundary', 'no_boundary')
 # Trial sources in report order: proposed transitions, then clips with no proposal.
@@ -277,15 +277,24 @@ class Design:
                     for s, ids in self.by_source.items()}
         raise ValueError(analysis)
 
+    def contributing(self, fractions):
+        """{video: {source: judged clip ids}} for the shared videos with a judged clip of both kinds.
+
+        Only these videos enter the within-shared-videos estimate, so its coverage counts use them too."""
+        out = {}
+        for video, groups in self.shared.items():
+            judged = {s: [t for t in groups[s] if t in fractions] for s in SOURCES}
+            if all(judged[s] for s in SOURCES):
+                out[video] = judged
+        return out
+
     def contrast(self, analysis, fractions):
         """(means by source, difference in percentage points) from per-clip yes fractions."""
         if analysis == 'shared_videos':
             per_video = {s: [] for s in SOURCES}
-            for groups in self.shared.values():
-                video = {s: mean(fractions[t] for t in groups[s] if t in fractions) for s in SOURCES}
-                if all(video[s] is not None for s in SOURCES):
-                    for s in SOURCES:
-                        per_video[s].append(video[s])
+            for groups in self.contributing(fractions).values():
+                for s in SOURCES:
+                    per_video[s].append(mean(fractions[t] for t in groups[s]))
             means = {s: mean(per_video[s]) for s in SOURCES}
             return means, difference(means)
         clips = self.clips(analysis)
@@ -351,7 +360,9 @@ def contrast_rows(design, trials, people, resamples=RESAMPLES):
     for name, description in ANALYSES:
         means, diff = design.contrast(name, fractions)
         if name == 'shared_videos':
-            clips = {s: [t for groups in design.shared.values() for t in groups[s]] for s in SOURCES}
+            # Every key clip of the videos that entered the estimate, judged or not.
+            contributing = design.contributing(fractions)
+            clips = {s: [t for video in contributing for t in design.shared[video][s]] for s in SOURCES}
         else:
             clips = design.clips(name) or {s: [] for s in SOURCES}
         values = draws[name]
@@ -364,7 +375,8 @@ def contrast_rows(design, trials, people, resamples=RESAMPLES):
             no_proposal_clips=len(clips['foil']), no_proposal_clips_judged=sum(t in fractions for t in clips['foil']),
             proposal_judgements=sum(t['judgements'] for t in trials if t['trial_id'] in set(clips['pixel_cut'])),
             no_proposal_judgements=sum(t['judgements'] for t in trials if t['trial_id'] in set(clips['foil'])),
-            videos=len(design.shared) if name == 'shared_videos' else None,
+            videos=len(contributing) if name == 'shared_videos' else None,
+            videos_eligible=len(design.shared) if name == 'shared_videos' else None,
             dropped_video=design.largest_video if name == 'without_largest_video' else None,
             resamples=resamples if people else 0, resamples_defined=len(values)))
     return out
@@ -480,7 +492,8 @@ def report(contrasts, shifts, coverage, sources, trials, people, rows, include_p
               '| Analysis | Proposed transition | No proposal | Difference (pp) | 95% interval (pp) | Clips judged |',
               '|---|---|---|---|---|---|']
     for c in contrasts:
-        label = c['description'] + (f' ({c["videos"]} videos)' if c['videos'] is not None else '') + (
+        label = c['description'] + (
+            f' ({c["videos"]} of {c["videos_eligible"]} videos contributed)' if c['videos'] is not None else '') + (
             f' (drops {c["dropped_video"]})' if c['dropped_video'] else '')
         lines.append(f"| {'**Primary.** ' if c['analysis'] == 'primary' else ''}{label} | {pct(c['proposal_mean'])} | "
                      f"{pct(c['no_proposal_mean'])} | {pp(c['difference_pp'])} | "
