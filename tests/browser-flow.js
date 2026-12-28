@@ -173,7 +173,7 @@ async function runVideoRatingTimeoutBrowserTests() {
       if(reason==='instructions') {
         await advance(100000);q('#jspsych-instructions-next').click();await wait(50);await advance(91000);
         assert(!q('.inactivity-end'),'each instruction page receives its own allowance');
-      } else await advance(((reason==='consent'?300:120)-29)*1000);
+      } else await advance(((reason==='consent'?videoRatingPilotLimits.consent:120)-29)*1000);
       assert(!q('.screen-warning').hidden && /29 s left/.test(q('.screen-warning').textContent),'last-30-seconds warning on '+reason);
       const uploaded=uploads.length;await advance(31000);await until(()=>q('.inactivity-end'));
       if(reason==='consent') assert(completions===0 && uploads.length===uploaded && !jsPsych.data.get().values().some(d=>d.trial_id==='inactivity_end'),'consent timeout records and uploads nothing');

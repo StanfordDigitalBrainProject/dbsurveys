@@ -256,3 +256,10 @@ test('consent comes first and renders the protocol 79011 text word for word', ()
   const words = t => t.split(/\s+/).filter(Boolean);
   assert.deepEqual(words(text), words(raw));
 });
+
+test('consent allows ten minutes to read; every other limit is unchanged', () => {
+  const context = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(dir, 'helpers.js'), 'utf8'), context);
+  assert.deepEqual({...context.eventBoundaryLimits},
+    {start: 30, response: 30, consent: 600, screen: 120, finish: 60, warning: 30, responseWarning: 10, timedOutClips: 3});
+});

@@ -1,5 +1,7 @@
 """Event boundary trial builder and scoring, on synthetic media and records only."""
+import contextlib
 import csv
+import io
 import json
 import math
 import shutil
@@ -315,7 +317,8 @@ class ScoringTest(unittest.TestCase):
             options.setdefault('resamples', 200)
             result = scoring.run(export, path, Path(tmp) / 'out', bonus_usd, **options)
             result['report'] = (Path(tmp) / 'out' / 'report.md').read_text()
-            result['bonus_file'] = (Path(tmp) / 'out' / 'bonus.csv').read_text()
+            bonus = Path(tmp) / 'out' / 'bonus.csv'
+            result['bonus_file'] = bonus.read_text() if bonus.exists() else None
         return result
 
     def test_candidate_proportions_intervals_and_agreement(self):
@@ -501,6 +504,35 @@ class ScoringTest(unittest.TestCase):
         self.assertIn('Completion bonus', result['report'])
         with self.assertRaises(SystemExit):
             self.run_scoring(people, key(c1='pixel_cut'), bonus_usd=0)
+
+    def test_dbdeploy_export_gets_no_bonus_list_because_dbdeploy_pays_it(self):
+        # dbdeploy writes the session pseudonym wherever a Prolific ID was recorded.
+        def person(name, **changes):
+            rows = [dict(r, PROLIFIC_PID=name, SESSION_ID=name) for r in [row('c1', 'boundary'), row('f1', 'no_boundary')]]
+            return session(name, rows, list_index=0, **changes)
+        people = [person('0123456789abcdef'), person('fedcba9876543210'),
+                  person('00112233aabbccdd', finished=False, finished_at=None)]
+        with tempfile.TemporaryDirectory() as tmp:
+            export = Path(tmp) / 'export'
+            export.mkdir()
+            (export / 'manifest.json').write_text(json.dumps(dict(format=1)))
+            for name, items in (('results', people[:2]), ('unfinished', people[2:])):
+                (export / f'{name}.jsonl').write_text(''.join(json.dumps(p) + '\n' for p in items))
+            key_path = Path(tmp) / 'key.csv'
+            key_path.write_text('trial_id,source,build_id\nc1,pixel_cut,B1\nf1,foil,B1\n')
+            out = Path(tmp) / 'out'
+            with contextlib.redirect_stdout(io.StringIO()):
+                scoring.main(['--export', str(export), '--key', str(key_path), '--out', str(out)])
+            self.assertFalse((out / 'bonus.csv').exists(), 'no payment list of session pseudonyms')
+            report = (out / 'report.md').read_text()
+            self.assertIn('2 of 3 participants finished', report)
+            self.assertIn('The deployment server pays the completion bonus itself', report)
+            self.assertIsNone(json.loads((out / 'provenance.json').read_text())['bonus_usd'])
+            people_rows = list(csv.DictReader(open(out / 'participants.csv')))
+            self.assertEqual(sorted(r['bonus_eligible'] for r in people_rows), ['False', 'True', 'True'])
+            self.assertNotIn('0123456789abcdef', ''.join(f.read_text() for f in out.iterdir()))
+        self.assertEqual(self.run_scoring(people[:2], key(c1='pixel_cut'), bonus_usd=0.8)['bonus_file'], None,
+                         'the bonus amount does not bring the list back')
 
 
 class PrivateOutputTest(unittest.TestCase):

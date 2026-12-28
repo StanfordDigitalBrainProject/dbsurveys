@@ -30,7 +30,7 @@ The repository holds the code, the trial builder, the scoring script, tests and 
 
 **Sound.** Every clip is silent. The builder drops sound from all clips, because only some source videos have it and the task is visual.
 
-**Completion bonus.** The instructions and the final page say "you will receive a bonus of $X for completing all clips", with X taken from `completion_bonus_usd` in `stimuli.js` (default $0.80, as in `video_rating_pilot`). Every participant who finishes is eligible. The experiment pays nothing itself. The scoring script writes the payment list at the amount the operator passes as `--bonus-usd`, and the operator pays it with Prolific's bulk bonus. Put the same amount in the Prolific study description.
+**Completion bonus.** The instructions and the final page say "you will receive a bonus of $X for completing all clips", with X taken from `completion_bonus_usd` in `stimuli.js` (default $0.80, as in `video_rating_pilot`). Every participant who finishes is eligible. The experiment pays nothing itself. On dbdeploy, the server pays it (`dbdeploy bonus prepare` and `dbdeploy bonus pay`, at the study file's bonus amount), and the scoring script writes no payment list, because a dbdeploy export names people by session pseudonym. For an export that carries Prolific IDs, the scoring script writes the payment list at the amount the operator passes as `--bonus-usd`, and the operator pays it with Prolific's bulk bonus. Put the same amount in the Prolific study description.
 
 **Timing.** The estimate is 10 minutes. A local demo run of an earlier, 74-clip build took 8.5 minutes in all. Time a full session of the current build on the intended host before launch.
 
@@ -72,7 +72,7 @@ The clips were sampled from what the detector proposed and are not otherwise bal
 
 They follow `video_rating_pilot`, and live in `eventBoundaryLimits` in `helpers.js`:
 
-- Consent allows 5 minutes. Each instruction page, example, feedback page, break and intro screen allows 2 minutes, with a warning in the last 30 seconds.
+- Consent allows 10 minutes. Each instruction page, example, feedback page, break and intro screen allows 2 minutes, with a warning in the last 30 seconds.
 - After a clip ends, the participant has 30 seconds to answer, with a countdown in the last 10.
 - If the browser refuses autoplay, a Play button appears and must be pressed within 30 seconds.
 - Loading and buffering never use up an allowance.
@@ -201,10 +201,10 @@ The `end` row adds `practice_total`, `practice_matching_count`, `attention_total
 
 ```sh
 python3 -m analysis.event_boundary --export /private/export --key /private/build/key.csv \
-  --bonus-usd 0.80 --out /private/results
+  --out /private/results
 ```
 
-The input can be a dbdeploy export folder, Experiment Factory result JSON, or the demo's save folder. `--key` is the build's private `key.csv`, like the label key of `video_rating_pilot`. `--bonus-usd` is the promised completion bonus. `--out` must be new or empty, and outside this repository; the scorer refuses a folder inside it, because `bonus.csv` holds Prolific IDs. The builder likewise refuses an output folder inside this repository.
+The input can be a dbdeploy export folder, Experiment Factory result JSON, or the demo's save folder. `--key` is the build's private `key.csv`, like the label key of `video_rating_pilot`. `--bonus-usd` is the promised completion bonus; it is needed only for an export that carries Prolific IDs, and a dbdeploy export ignores it. `--out` must be new or empty, and outside this repository; the scorer refuses a folder inside it, because `bonus.csv` can hold Prolific IDs. The builder likewise refuses an output folder inside this repository.
 
 The scorer follows the [analysis plan](#analysis-plan). A main-trial row is excluded when its `build_id` differs from the key's (`wrong_build`), when its `clip_id` is not in the key (`not_in_key`), or when the clip timed out, failed to play, did not play fully or was not answered. `--include-partial` also scores valid trials of unfinished sessions, as a sensitivity check written to a separate folder.
 
@@ -215,8 +215,8 @@ The scorer follows the [analysis plan](#analysis-plan). A main-trial row is excl
 - `trials.csv`: per research clip, including clips nobody judged, the number of judgements, the proportion judging a boundary with a 95% Wilson interval, and the majority answer.
 - `sources.csv`: the secondary measure; for each kind of clip, the share of judged clips a strict majority calls a boundary, with a 95% Wilson interval. Ties count as not boundary.
 - `participants.csv`: practice and control-item answers matching the intended answer, timed-out clips, completion and `bonus_eligible`.
-- `bonus.csv`: the payment list, one `PROLIFIC_PID,amount` line for each participant whose session finished (not ended early or freed), at the `--bonus-usd` amount, ready for Prolific's bulk bonus.
-- `judgements.csv`: the audit of every main-trial row, with its exclusion reason. Also `provenance.json` (input hashes, `build_id`, bonus amount and the resampling settings).
+- `bonus.csv`: the payment list, one `PROLIFIC_PID,amount` line for each participant whose session finished (not ended early or freed), at the `--bonus-usd` amount, ready for Prolific's bulk bonus. It is not written for a dbdeploy export, whose sessions carry pseudonyms in place of Prolific IDs; the report then says that dbdeploy pays the bonus.
+- `judgements.csv`: the audit of every main-trial row, with its exclusion reason. Also `provenance.json` (input hashes, `build_id`, bonus amount, null for a dbdeploy export, and the resampling settings).
 
 ## Tests
 
@@ -226,7 +226,7 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 python3 -m tests.event_boundary_synthetic event_boundary_pilot/fixture   # rebuild the fixture
 ```
 
-The builder tests generate synthetic videos with known cuts at 25 and 30 fps, plus an excerpt video, a video without sound and a video shorter than a clip. On real encodes, they check the proposal time at the native frame rate, the skip reasons, the shifted clip of a proposal near the end, foil distances, that the served files hold only trial IDs, clip addresses and the practice and control answers, the key with its `footage`, `proposals_in_window` and `build_id`, list balance, that the public seed alone reproduces neither the trial labels nor the lists, that which lists a clip sits on does not reveal its kind across private seeds, letterboxing, that no clip has sound, faststart, and that the cut lands at `cut_offset_s`. They skip without ffmpeg. The scoring tests check the primary difference, its participant-resampling interval, the robustness checks (including a shared video with no judged no-proposal clip, which must not count as contributing) and the leave-one-video-out shifts on hand-made records.
+The builder tests generate synthetic videos with known cuts at 25 and 30 fps, plus an excerpt video, a video without sound and a video shorter than a clip. On real encodes, they check the proposal time at the native frame rate, the skip reasons, the shifted clip of a proposal near the end, foil distances, that the served files hold only trial IDs, clip addresses and the practice and control answers, the key with its `footage`, `proposals_in_window` and `build_id`, list balance, that the public seed alone reproduces neither the trial labels nor the lists, that which lists a clip sits on does not reveal its kind across private seeds, letterboxing, that no clip has sound, faststart, and that the cut lands at `cut_offset_s`. They skip without ffmpeg. The scoring tests check the primary difference, its participant-resampling interval, the robustness checks (including a shared video with no judged no-proposal clip, which must not count as contributing) and the leave-one-video-out shifts on hand-made records, and that a dbdeploy export gets no payment list.
 
 ## Fixture provenance
 

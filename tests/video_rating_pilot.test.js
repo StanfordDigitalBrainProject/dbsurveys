@@ -416,3 +416,10 @@ test('session records three timed-out videos across stages and holds the timelin
   assert.equal(records.at(-1).trial_id,'inactivity_end');assert.equal(records.at(-1).early_end_reason,'video_timeout_limit');
   session.end(display,'instructions_timeout');assert.equal(synced,1,'ending is idempotent');
 });
+
+test('consent allows ten minutes to read; every other limit is unchanged', () => {
+  const context=vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(dir,'helpers.js'),'utf8'),context);
+  assert.deepEqual({...context.videoRatingPilotLimits},
+    {play:30, questions:60, annotation:60, consent:600, screen:120, finish:60, warning:30, timedOutVideos:3});
+});

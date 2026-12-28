@@ -1,7 +1,7 @@
 // Inactivity limits in seconds, except the clip count. The screen limits match
 // video_rating_pilot; a third timed-out clip ends the session.
 var eventBoundaryLimits = {
-  start:30, response:30, consent:300, screen:120, finish:60, warning:30, responseWarning:10, timedOutClips:3
+  start:30, response:30, consent:600, screen:120, finish:60, warning:30, responseWarning:10, timedOutClips:3
 };
 
 var eventBoundaryPilot = {
