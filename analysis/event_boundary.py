@@ -1,7 +1,7 @@
 """Score event boundary pilot exports.
 
     python3 -m analysis.event_boundary --export /private/export \\
-        --key /private/build/key.csv --bonus-usd 0.80 --out /private/results
+        --key /private/build/key.csv [--bonus-usd 0.80] --out /private/results
 
 The pilot asks one question: when the pixel-based cut detector proposes a
 transition in a short movie clip, do people judge that an event boundary
@@ -554,8 +554,8 @@ def report(contrasts, shifts, coverage, sources, trials, people, rows, include_p
 
 def run(export, key, out, bonus_usd=None, include_partial=False, resamples=RESAMPLES):
     """Scores `export` into `out`. A dbdeploy export gets no bonus.csv: its sessions carry
-    pseudonyms, and the operator pays the bonus with dbdeploy's own commands. Any other
-    export needs `bonus_usd`."""
+    pseudonyms, and the operator pays the bonus with dbdeploy's own commands. An export
+    that carries Prolific IDs needs `bonus_usd`."""
     out = Path(out)
     if out.resolve().is_relative_to(REPOSITORY):
         raise SystemExit(f'{out} is inside the repository; write results to a private folder outside it.')
