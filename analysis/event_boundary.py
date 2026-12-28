@@ -1,7 +1,7 @@
 """Score event boundary pilot exports.
 
     python3 -m analysis.event_boundary --export /private/export \\
-        --key /private/build/key.csv --bonus-usd 0.80 --out /private/results
+        --key /private/build/key.csv [--bonus-usd 0.80] --out /private/results
 
 The pilot asks one question: when the pixel-based cut detector proposes a
 transition in a short movie clip, do people judge that an event boundary
@@ -24,7 +24,9 @@ directory of session records (the local demo's --save-dir), and the build's
 private key.csv, which says which trial IDs hold a proposed transition, which
 source footage each clip shows and how many proposals fall inside it. Writes
 CSV tables, report.md and the completion bonus list into a new or empty --out
-folder. Standard library only.
+folder. A dbdeploy export names people by session pseudonym, so it gets no bonus
+list: the operator pays with `dbdeploy bonus prepare` and `dbdeploy bonus pay`.
+Standard library only.
 """
 import argparse
 import csv
@@ -109,8 +111,11 @@ def normalize(record, index):
         for r in trials)
     order = next((t for t in (timestamp(record.get('finished_at')), timestamp(record.get('save_received_at')),
                               timestamp(record.get('dateTime', payload.get('dateTime')))) if t is not None), float(index))
+    # dbdeploy writes the session pseudonym wherever a Prolific ID was recorded.
+    pseudonymous = bool(record.get('session')) and pid in (None, record.get('session'))
     return dict(participant=hashlib.sha256(('event-boundary:' + str(identity)).encode()).hexdigest()[:20],
-                pid=pid, snapshot=index + 1, trials=trials, finished=finished, ended_early=ended,
+                pid=None if pseudonymous else pid, pseudonymous=pseudonymous, snapshot=index + 1, trials=trials,
+                finished=finished, ended_early=ended,
                 freed=bool(record.get('freed_reason')), order=order, started_at=record.get('started_at'),
                 finished_at=record.get('finished_at'))
 
@@ -535,23 +540,33 @@ def report(contrasts, shifts, coverage, sources, trials, people, rows, include_p
               'items are obvious splices, so answering yes to every cut matches all four. '
               'Sessions that ended for inactivity, were freed, or (by default) did not finish are excluded; '
               'timed-out, unplayed or failed clips are excluded trial by trial.', '',
-              '## Completion bonus', '',
-              f'{sum(p["bonus_eligible"] for p in people)} of {len(people)} participants finished. bonus.csv holds '
-              f'{len(bonuses)} lines (`PROLIFIC_PID,{amount:.2f}`) for Prolific\'s bulk bonus.', '']
+              '## Completion bonus', '']
+    finished = f'{sum(p["bonus_eligible"] for p in people)} of {len(people)} participants finished.'
+    if bonuses is None:
+        lines += [f'{finished} This export names participants by session pseudonym, not Prolific ID, so no '
+                  'bonus.csv is written. After approving submissions, the operator pays the completion '
+                  'bonus with `dbdeploy bonus prepare` and then `dbdeploy bonus pay`.', '']
+    else:
+        lines += [f'{finished} bonus.csv holds {len(bonuses)} lines (`PROLIFIC_PID,{amount:.2f}`) for '
+                  'Prolific\'s bulk bonus.', '']
     return '\n'.join(lines)
 
 
-def run(export, key, out, bonus_usd, include_partial=False, resamples=RESAMPLES):
-    if not bonus_usd > 0:
-        raise SystemExit('The completion bonus must be a positive amount in US dollars.')
+def run(export, key, out, bonus_usd=None, include_partial=False, resamples=RESAMPLES):
+    """Scores `export` into `out`. A dbdeploy export gets no bonus.csv: its sessions carry
+    pseudonyms, and the operator pays the bonus with dbdeploy's own commands. An export
+    that carries Prolific IDs needs `bonus_usd`."""
     out = Path(out)
     if out.resolve().is_relative_to(REPOSITORY):
         raise SystemExit(f'{out} is inside the repository; write results to a private folder outside it.')
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f'{out} is not empty')
     trial_key, build_id = load_key(key)
-    out.mkdir(parents=True, exist_ok=True)
     sessions = read_sessions(export)
+    pseudonymous = any(s['pseudonymous'] for s in sessions)
+    if not pseudonymous and not (bonus_usd or 0) > 0:
+        raise SystemExit('The completion bonus must be a positive amount in US dollars.')
+    out.mkdir(parents=True, exist_ok=True)
     chosen, groups = select(sessions)
     rows = judgements(chosen, trial_key, build_id, include_partial)
     trials = trial_rows(trial_key, rows)
@@ -561,7 +576,7 @@ def run(export, key, out, bonus_usd, include_partial=False, resamples=RESAMPLES)
     shifts = leave_one_video_out(design, trials)
     coverage = coverage_rows(rows)
     people = participant_rows(chosen, groups, include_partial)
-    bonuses = bonus_lines(chosen, people, bonus_usd)
+    bonuses = None if pseudonymous else bonus_lines(chosen, people, bonus_usd)
     write_csv(out / 'judgements.csv', rows, ('participant',))
     write_csv(out / 'trials.csv', trials, ('trial_id',))
     write_csv(out / 'contrast.csv', contrasts)
@@ -569,14 +584,16 @@ def run(export, key, out, bonus_usd, include_partial=False, resamples=RESAMPLES)
     write_csv(out / 'coverage.csv', coverage, ('list_id',))
     write_csv(out / 'sources.csv', sources)
     write_csv(out / 'participants.csv', people, ('participant',))
-    (out / 'bonus.csv').write_text(''.join(line + '\n' for line in bonuses))
+    if bonuses is not None:
+        (out / 'bonus.csv').write_text(''.join(line + '\n' for line in bonuses))
     (out / 'report.md').write_text(report(contrasts, shifts, coverage, sources, trials, people, rows,
                                           include_partial, bonuses, bonus_usd))
     hashes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in input_files(export)}
     hashes['key'] = hashlib.sha256(Path(key).read_bytes()).hexdigest()
     (out / 'provenance.json').write_text(json.dumps(dict(
         method=METHOD_VERSION, python=platform.python_version(), include_partial=include_partial,
-        build_id=build_id, bonus_usd=bonus_usd, resamples=resamples, resample_seed=RESAMPLE_SEED,
+        build_id=build_id, bonus_usd=None if pseudonymous else bonus_usd, resamples=resamples,
+        resample_seed=RESAMPLE_SEED,
         input_sha256=hashes), indent=1))
     return dict(rows=rows, trials=trials, sources=sources, contrasts=contrasts, shifts=shifts, coverage=coverage,
                 participants=people, bonus=bonuses)
@@ -587,8 +604,9 @@ def main(argv=None):
     parser.add_argument('--export', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--key', required=True, type=Path, help="the build's private key.csv")
-    parser.add_argument('--bonus-usd', required=True, type=float,
-                        help='completion bonus per finished participant, as promised in the study')
+    parser.add_argument('--bonus-usd', type=float,
+                        help='completion bonus per finished participant, as promised in the study; '
+                             'not used for a dbdeploy export')
     parser.add_argument('--include-partial', action='store_true', help='also score valid trials of unfinished sessions')
     args = parser.parse_args(argv)
     run(args.export, args.key, args.out, args.bonus_usd, args.include_partial)

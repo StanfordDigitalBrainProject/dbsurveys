@@ -20,7 +20,7 @@
     "contributors": [
       "Stanford Digital Brain Project"
     ],
-    "time": 10,
+    "time": 13,
     "reference": "https://github.com/StanfordDigitalBrainProject/dbsurveys",
     "notes": "Event boundary pilot: silent 3-second clips, about half holding a transition proposed by a pixel-based cut detector and half holding none; after each clip plays once, a two-alternative judgement (event boundary or not). Four practice clips, each followed by the intended answer and its reason; four descriptive control items; a halfway break. Study manifest, lists and clips are served from a separate study address. Consent: Stanford IRB protocol 79011.",
     "publish": "True"

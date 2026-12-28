@@ -39,7 +39,7 @@ function timeline(options = {}) {
 
 test('the deploy config loads every experiment file in order, and the default study is the hosted build', () => {
   assert.equal(config.exp_id, 'event_boundary_pilot');
-  assert.equal(config.time, 10);
+  assert.equal(config.time, 13);
   for (const file of config.run.filter(f => !f.startsWith('static/'))) assert.ok(fs.existsSync(path.join(dir, file)), file);
   assert.ok(config.run.indexOf('consent.js') < config.run.indexOf('experiment.js'));
   const {context} = runtime();
@@ -110,6 +110,7 @@ test('instructions define an event boundary, describe camera views neutrally, an
   assert.doesNotMatch(pages, /Apart from the practice/, 'practice is not presented as having right answers');
   assert.match(pages, /A change of camera view can happen within the same activity or at the start of a new one/);
   assert.doesNotMatch(pages, /not automatically/);
+  assert.match(pages, /Allow about 13 minutes/);
   assert.match(pages, /Steps are timed; if the study is left idle, it ends and cannot be completed/);
   const examples = flat.filter(n => n.data && n.data.trial_id === 'example');
   assert.equal(examples.length, manifest.examples.length);
@@ -255,4 +256,62 @@ test('consent comes first and renders the protocol 79011 text word for word', ()
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   const words = t => t.split(/\s+/).filter(Boolean);
   assert.deepEqual(words(text), words(raw));
+});
+
+// Opens the timeline's own consent node on a display just large enough for that
+// page. at(seconds) moves the clock to that long after the page opened.
+function openConsent() {
+  const {context, added, written, nodes} = timeline();
+  const ticks = new Set(), calls = {synced: 0, finished: []};
+  let now = 0, html = '', elements = {};
+  const element = () => ({dataset: {}, setAttribute() {}, addEventListener() {}, appendChild(child) {this.child = child;}});
+  const display = {
+    get innerHTML() {return html;},
+    set innerHTML(value) {html = value; elements = {};},
+    querySelector(selector) {
+      const [, attribute, name] = /^(?:\.|input\[(name)=")([\w-]+)/.exec(selector);
+      const present = new RegExp(`${attribute || 'class'}="(?:[^"]* )?${name}[" ]`).test(html);
+      return present ? elements[selector] || (elements[selector] = element()) : null;
+    }
+  };
+  Object.assign(context, {Date: class extends Date {static now() {return now;}}, performance: {now: () => now},
+    setInterval: tick => {ticks.add(tick); return tick;}, clearInterval: tick => ticks.delete(tick),
+    MutationObserver: class {observe() {} disconnect() {}}});
+  context.document.createElement = element;
+  context.window.dataSync = () => calls.synced++;
+  const node = nodes[0];
+  Object.assign(context.jsPsych, {getDisplayElement: () => display,
+    finishTrial: data => {calls.finished.push(data); node.on_finish(data);}});
+  new node.type(context.jsPsych).trial(display);
+  node.on_load();
+  return {display, added, written, calls, warning: display.querySelector('.event-boundary').child,
+    at(seconds) {now = seconds * 1000; for (const tick of [...ticks]) tick();}};
+}
+
+test('an idle consent page warns in its last 30 seconds and ends at ten minutes, recording and syncing nothing', () => {
+  const {display, added, written, calls, warning, at} = openConsent();
+  const page = display.innerHTML, before = {...added};
+  at(569); assert.equal(warning.hidden, true);
+  at(571); assert.equal(warning.hidden, false); assert.match(warning.textContent, /^29 s left/);
+  at(599.9); assert.equal(display.innerHTML, page, 'still open just before 600 s');
+  at(600); assert.match(display.innerHTML, /Study ended for inactivity/);
+  assert.doesNotMatch(display.innerHTML, /<button/, 'no way on to the study');
+  at(1300);
+  assert.deepEqual(calls, {synced: 0, finished: []});
+  assert.deepEqual(written, []);
+  assert.deepEqual(added, before);
+});
+
+test('a reader who agrees just before ten minutes starts the study and is not timed out afterwards', () => {
+  const {display, added, calls, at} = openConsent();
+  at(599);
+  for (const name of ['age', 'agree']) {
+    const box = display.querySelector(`input[name="${name}"]`);
+    box.checked = true; box.onchange();
+  }
+  display.querySelector('.consent-accept').onclick();
+  assert.equal(calls.finished.length, 1);
+  assert.equal(calls.finished[0].consent_given, true);
+  assert.equal(added.consent_given, true);
+  at(1300); assert.doesNotMatch(display.innerHTML, /inactivity/);
 });

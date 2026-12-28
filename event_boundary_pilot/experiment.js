@@ -1,6 +1,6 @@
 var event_boundary_pilot_experiment = [];
 
-var eventBoundaryPilotMinutes = 10;
+var eventBoundaryPilotMinutes = 13;
 var eventBoundaryInactivityHTML='<section class="event-boundary inactivity-end"><h2>Study ended for inactivity</h2>'+
   '<p>This study ended because it was left idle and can no longer be completed.</p>'+
   '<p>Please return your submission on Prolific.</p></section>';

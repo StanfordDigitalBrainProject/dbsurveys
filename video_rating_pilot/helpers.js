@@ -26,7 +26,7 @@ var videoRatingPilot = {
 
 // All inactivity policy values are seconds, except the video count.
 var videoRatingPilotLimits = {
-  play:30, questions:60, annotation:60, consent:300, screen:120,
+  play:30, questions:60, annotation:60, consent:600, screen:120,
   finish:60, warning:30, timedOutVideos:3
 };
 
