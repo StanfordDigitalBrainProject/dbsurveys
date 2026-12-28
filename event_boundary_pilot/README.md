@@ -30,9 +30,9 @@ The repository holds the code, the trial builder, the scoring script, tests and 
 
 **Sound.** Every clip is silent. The builder drops sound from all clips, because only some source videos have it and the task is visual.
 
-**Completion bonus.** The instructions and the final page say "you will receive a bonus of $X for completing all clips", with X taken from `completion_bonus_usd` in `stimuli.js` (default $0.80, as in `video_rating_pilot`). Every participant who finishes is eligible. The experiment pays nothing itself. On dbdeploy, the server pays it (`dbdeploy bonus prepare` and `dbdeploy bonus pay`, at the study file's bonus amount), and the scoring script writes no payment list, because a dbdeploy export names people by session pseudonym. For an export that carries Prolific IDs, the scoring script writes the payment list at the amount the operator passes as `--bonus-usd`, and the operator pays it with Prolific's bulk bonus. Put the same amount in the Prolific study description.
+**Completion bonus.** The instructions and the final page say "you will receive a bonus of $X for completing all clips", with X taken from `completion_bonus_usd` in `stimuli.js` (default $0.80, as in `video_rating_pilot`). Every participant who finishes is eligible. Neither the experiment nor the deployment server pays it. On dbdeploy, the operator approves the submissions, then runs `dbdeploy bonus prepare` and `dbdeploy bonus pay` from their own machine; the amount is the study file's `[bonus]` setting (see [Deployment](#deployment)). The scoring script writes no payment list for a dbdeploy export, because it names people by session pseudonym. For an export that carries Prolific IDs, the scoring script writes the payment list at the amount the operator passes as `--bonus-usd`, and the operator pays it with Prolific's bulk bonus. Put the same amount in the Prolific study description.
 
-**Timing.** The estimate is 10 minutes. A local demo run of an earlier, 74-clip build took 8.5 minutes in all. Time a full session of the current build on the intended host before launch.
+**Timing.** The estimate is 13 minutes. A local demo run of an earlier, 74-clip build took 8.5 minutes in all. On 2026-12-28 the pilot was taken from arrival to scored export on a local copy of the deployment server (dbdeploy). The measured time was about 4 minutes of loading, clip playback and fixed waits, and about 13 minutes for a person who reads every page.
 
 The video is large: the widest 16:9 frame that fits the window, up to 1280 px. Each clip plays once in normal playback; there is no replay button.
 
@@ -83,7 +83,7 @@ They follow `video_rating_pilot`, and live in `eventBoundaryLimits` in `helpers.
 
 ```
 event_boundary_pilot/
-  config.json                  run assets for the host; estimated time 10 minutes
+  config.json                  run assets for the host; estimated time 13 minutes
   stimuli.js                   study address (study_base, the hosted build) and completion_bonus_usd
   study.js                     manifest and list validation, list assignment (also used by Node tests)
   helpers.js                   time limits, timer, frame size, clip prefetching
@@ -180,7 +180,16 @@ Open the printed `http://127.0.0.1:8790/` in Chrome (`?group_index=3` picks list
 
 ## Deployment
 
-The host loads the assets in `config.json`, calls `event_boundary_pilot_init()` and runs `event_boundary_pilot_experiment`, exactly as for `video_rating_pilot`. The first trial checks the window (at least 1000 × 520 with a mouse or trackpad), then loads and validates the manifest and lists, and retries on failure. A dbdeploy study file sets `experiment = "event_boundary_pilot"` and `lists` to the number of lists in the build. It omits `lists_file`, because the lists live at the study address. This experiment never redirects, never calls Prolific and never starts another jsPsych instance.
+The host loads the assets in `config.json`, calls `event_boundary_pilot_init()` and runs `event_boundary_pilot_experiment`, exactly as for `video_rating_pilot`. The first trial checks the window (at least 1000 × 520 with a mouse or trackpad), then loads and validates the manifest and lists, and retries on failure. A dbdeploy study file sets `experiment = "event_boundary_pilot"` and `lists` to the number of lists in the build. It omits `lists_file`, because the lists live at the study address. It also sets the completion bonus, in cents, to match `completion_bonus_usd` in `stimuli.js`:
+
+```toml
+[bonus]
+amount_cents = 80
+```
+
+Set this before `dbdeploy study create`. A study created without it cannot pay the bonus through dbdeploy, and later edits to the study file do not change that.
+
+This experiment never redirects, never calls Prolific and never starts another jsPsych instance.
 
 **Consent and recruitment.** The experiment shows the Stanford IRB protocol 79011 consent text. The required Prolific filters are: located in the United States, ages 18 to 50, fluent English, desktop only. Before any launch, the operator must confirm that protocol 79011 covers this task and that its approval is in date.
 
@@ -215,7 +224,7 @@ The scorer follows the [analysis plan](#analysis-plan). A main-trial row is excl
 - `trials.csv`: per research clip, including clips nobody judged, the number of judgements, the proportion judging a boundary with a 95% Wilson interval, and the majority answer.
 - `sources.csv`: the secondary measure; for each kind of clip, the share of judged clips a strict majority calls a boundary, with a 95% Wilson interval. Ties count as not boundary.
 - `participants.csv`: practice and control-item answers matching the intended answer, timed-out clips, completion and `bonus_eligible`.
-- `bonus.csv`: the payment list, one `PROLIFIC_PID,amount` line for each participant whose session finished (not ended early or freed), at the `--bonus-usd` amount, ready for Prolific's bulk bonus. It is not written for a dbdeploy export, whose sessions carry pseudonyms in place of Prolific IDs; the report then says that dbdeploy pays the bonus.
+- `bonus.csv`: the payment list, one `PROLIFIC_PID,amount` line for each participant whose session finished (not ended early or freed), at the `--bonus-usd` amount, ready for Prolific's bulk bonus. It is not written for a dbdeploy export, whose sessions carry pseudonyms in place of Prolific IDs; the report then says that the operator pays with `dbdeploy bonus prepare` and `dbdeploy bonus pay`.
 - `judgements.csv`: the audit of every main-trial row, with its exclusion reason. Also `provenance.json` (input hashes, `build_id`, bonus amount, null for a dbdeploy export, and the resampling settings).
 
 ## Tests

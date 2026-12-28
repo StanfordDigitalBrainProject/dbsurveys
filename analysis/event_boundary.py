@@ -25,7 +25,8 @@ private key.csv, which says which trial IDs hold a proposed transition, which
 source footage each clip shows and how many proposals fall inside it. Writes
 CSV tables, report.md and the completion bonus list into a new or empty --out
 folder. A dbdeploy export names people by session pseudonym, so it gets no bonus
-list: dbdeploy pays the bonus itself. Standard library only.
+list: the operator pays with `dbdeploy bonus prepare` and `dbdeploy bonus pay`.
+Standard library only.
 """
 import argparse
 import csv
@@ -543,8 +544,8 @@ def report(contrasts, shifts, coverage, sources, trials, people, rows, include_p
     finished = f'{sum(p["bonus_eligible"] for p in people)} of {len(people)} participants finished.'
     if bonuses is None:
         lines += [f'{finished} This export names participants by session pseudonym, not Prolific ID, so no '
-                  'bonus.csv is written. The deployment server pays the completion bonus itself '
-                  '(`dbdeploy bonus prepare` and `dbdeploy bonus pay`).', '']
+                  'bonus.csv is written. After approving submissions, the operator pays the completion '
+                  'bonus with `dbdeploy bonus prepare` and then `dbdeploy bonus pay`.', '']
     else:
         lines += [f'{finished} bonus.csv holds {len(bonuses)} lines (`PROLIFIC_PID,{amount:.2f}`) for '
                   'Prolific\'s bulk bonus.', '']
@@ -553,7 +554,8 @@ def report(contrasts, shifts, coverage, sources, trials, people, rows, include_p
 
 def run(export, key, out, bonus_usd=None, include_partial=False, resamples=RESAMPLES):
     """Scores `export` into `out`. A dbdeploy export gets no bonus.csv: its sessions carry
-    pseudonyms, and dbdeploy pays the bonus. Any other export needs `bonus_usd`."""
+    pseudonyms, and the operator pays the bonus with dbdeploy's own commands. Any other
+    export needs `bonus_usd`."""
     out = Path(out)
     if out.resolve().is_relative_to(REPOSITORY):
         raise SystemExit(f'{out} is inside the repository; write results to a private folder outside it.')
@@ -604,7 +606,7 @@ def main(argv=None):
     parser.add_argument('--key', required=True, type=Path, help="the build's private key.csv")
     parser.add_argument('--bonus-usd', type=float,
                         help='completion bonus per finished participant, as promised in the study; '
-                             'not needed for a dbdeploy export, which pays it itself')
+                             'not used for a dbdeploy export')
     parser.add_argument('--include-partial', action='store_true', help='also score valid trials of unfinished sessions')
     args = parser.parse_args(argv)
     run(args.export, args.key, args.out, args.bonus_usd, args.include_partial)

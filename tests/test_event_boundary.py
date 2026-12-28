@@ -505,7 +505,7 @@ class ScoringTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_scoring(people, key(c1='pixel_cut'), bonus_usd=0)
 
-    def test_dbdeploy_export_gets_no_bonus_list_because_dbdeploy_pays_it(self):
+    def test_dbdeploy_export_gets_no_bonus_list_and_names_the_payment_commands(self):
         # dbdeploy writes the session pseudonym wherever a Prolific ID was recorded.
         def person(name, **changes):
             rows = [dict(r, PROLIFIC_PID=name, SESSION_ID=name) for r in [row('c1', 'boundary'), row('f1', 'no_boundary')]]
@@ -526,7 +526,8 @@ class ScoringTest(unittest.TestCase):
             self.assertFalse((out / 'bonus.csv').exists(), 'no payment list of session pseudonyms')
             report = (out / 'report.md').read_text()
             self.assertIn('2 of 3 participants finished', report)
-            self.assertIn('The deployment server pays the completion bonus itself', report)
+            self.assertIn('the operator pays the completion bonus with `dbdeploy bonus prepare` and then '
+                          '`dbdeploy bonus pay`', report)
             self.assertIsNone(json.loads((out / 'provenance.json').read_text())['bonus_usd'])
             people_rows = list(csv.DictReader(open(out / 'participants.csv')))
             self.assertEqual(sorted(r['bonus_eligible'] for r in people_rows), ['False', 'True', 'True'])
