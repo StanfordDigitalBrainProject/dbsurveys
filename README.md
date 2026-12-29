@@ -1,6 +1,6 @@
 # dbsurveys
 
-`video_rating_pilot` is a jsPsych 7 survey for expfactory-deploy. It runs the **overlay validation study**. Participants watch real dataset clips and report what was added on top of the picture. Their answers score how accurate the Digital Brain Project's automated labels are, against two sources:
+`video_rating_pilot` is a jsPsych 7 survey for the Digital Brain Project's deployment server (dbdeploy) and the Experiment Factory site (expfactory-deploy). It runs the **overlay validation study**. Participants watch real dataset clips and report what was added on top of the picture. Their answers score how accurate the Digital Brain Project's automated labels are, against two sources:
 
 1. the classification pipeline `qwen3_vl_text_origins_compact_v1`;
 2. the two fields stored on the dataset website, "On-screen text" and "Overlaid text or logos".
@@ -33,7 +33,7 @@ video_rating_pilot/
   study/practice.json      # the five confirmed practice clips, answers, feedback, example frames
   pool.json, lists.json    # CC BY test fixture manifest and its eight lists
   pool.js                  # manifest/list validation and set assignment
-  helpers.js               # box geometry, frame sizing, escaping, desktop eligibility, inactivity limits and timer
+  helpers.js               # box geometry, frame sizing, escaping, desktop eligibility, inactivity limits and timer, viewing record
   plugin-video-rating.js   # playback keys, the four questions, box annotation, step countdowns
   experiment.js            # loading, consent, instructions, practices, inactivity endings
   style.css
@@ -121,7 +121,7 @@ node --test
 
 ### Assigning sets
 
-Experiment Factory deploy passes `window.efVars`. For Prolific participants in a study collection, it includes `group_index`, assigned in turn. When `group_index` is a non-negative integer, the set is `group_index % 100`, so consecutive participants get different sets (`assignment_mode` `deploy_group_index`). Otherwise the set is chosen by a stable FNV-1a hash of `PROLIFIC_PID` (or legacy `PROLIFIC_ID`) modulo the set count (`participant_hash`). With neither, a preview chooses a random set (`preview_random`). `PROLIFIC_PID`, `STUDY_ID` and `SESSION_ID` are read from the URL when present and recorded as null otherwise. Keep `lists.json` unchanged during a study.
+The host passes `group_index` in `window.efVars`. dbdeploy gives each new participant the least occupied list; an Experiment Factory study collection numbers its Prolific participants in turn. When `group_index` is a non-negative integer, the set is `group_index % 100` (`assignment_mode` `deploy_group_index`), so either host spreads participants over the sets. Otherwise the set is chosen by a stable FNV-1a hash of `PROLIFIC_PID` (or legacy `PROLIFIC_ID`) modulo the set count (`participant_hash`). With neither, a preview chooses a random set (`preview_random`). `PROLIFIC_PID`, `STUDY_ID` and `SESSION_ID` are read from the URL when present and recorded as null otherwise. Keep `lists.json` unchanged during a study.
 
 ### Practice
 
@@ -161,7 +161,7 @@ All rows carry `pool_id`, `list_id`, `list_seed`, `assignment_mode`, `group_inde
 - `annotation_frame_source`: `first_notice`, `clip_start`, or null when captions were not answered present.
 - `video_timeout_step`: null on normal completion or media-error skip; otherwise `ready`, `presence`, `annotation_captions`, `annotation_other_text` or `annotation_logos`. A timeout ends that video immediately; partial boxes may have a null `rating`.
 - `rt`, `playback_start_rt_ms`, `presence_rt_ms`, `annotation_rt_ms` in milliseconds; `video_duration` in seconds, intrinsic `video_width`, `video_height`, `played_through`, and `media_error` (null on success).
-- How the clip was watched, recorded only: nothing the participant sees depends on it, and no answer is excluded for it. `hidden_count` and `hidden_ms` say how often and for how long the page was hidden (another tab or a minimized window) between the start and end of play. `hidden_clip_seconds` is how much of the clip passed meanwhile: Chrome pauses a silent clip in a hidden page but plays on one with sound. `window_unfocused` is true if the browser window lacked focus at any time during play. `playback_rates` lists the speeds in order (`[1]` normally) and `playback_rate_changed` is true if it was ever other than 1. These are null when the clip never started to play, and add up over retries. `window_width_at_start` and `window_height_at_start` are the window's inner size in CSS pixels when the clip starts, and `smallest_window_width` and `smallest_window_height` the smallest of each from then until the row is finished, answering included: the frame keeps its size, so a smaller window can push part of the picture or the buttons off the screen. `pixel_ratio_at_start` is `devicePixelRatio`, and `pixel_ratio_changed` is true if it changed in that time, as zooming does. These are null too when the clip never started. `retry_count` and `earlier_errors` list the errors before each retry; `media_error` still holds only the final one.
+- How the clip was watched (`event_boundary_pilot` records the same fields), recorded only: nothing the participant sees depends on it, and no answer is excluded for it. `hidden_count` and `hidden_ms` say how often and for how long the page was hidden (another tab or a minimized window) between the start and end of play. `hidden_clip_seconds` is how much of the clip passed meanwhile: Chrome pauses a silent clip in a hidden page but plays on one with sound. `window_unfocused` is true if the browser window lacked focus at any time during play. `playback_rates` lists the speeds in order (`[1]` normally) and `playback_rate_changed` is true if it was ever other than 1. These are null when the clip never started to play, and add up over retries. `window_width_at_start` and `window_height_at_start` are the window's inner size in CSS pixels when the clip starts, and `smallest_window_width` and `smallest_window_height` the smallest of each from then until the row is finished, answering included: the frame keeps its size, so a smaller window can push part of the picture or the buttons off the screen. `pixel_ratio_at_start` is `devicePixelRatio`, and `pixel_ratio_changed` is true if it changed in that time, as zooming does. These are null too when the clip never started. `retry_count` and `earlier_errors` list the errors before each retry; `media_error` still holds only the final one.
 - `muted_at_start`, `volume_at_start` and `sound_changed`: the player's own sound setting when play began, and whether it changed during play. They cannot show whether the sound was heard: a muted tab or computer leaves no trace. Null when the clip never started.
 
 All recorded rows also carry the session summary: `timed_out_video_count`, `ended_early` (boolean), and `early_end_reason` (null unless ended early). These summary properties are updated across all rows. The terminal `inactivity_end` row records `early_end_reason` as `video_timeout_limit`, `instructions_timeout`, `practice_feedback_timeout`, `test_intro_timeout`, or `credits_timeout`. For screen timeouts it also records `timed_out_screen` and the one-based `instruction_page` (null on other screens). The `end` row is written without a click, just before the experiment ends. A normal session has `ended_early: false` and `early_end_reason: null`, even if one or two videos timed out.
@@ -186,7 +186,7 @@ Already done: the study bucket is created and filled, the practice answers are c
 
 ## Offline overlay validation analysis
 
-Use `python3 -m analysis --export /private/study-export --label-key /private/label-key.csv --out /private/results` after collection. The standard-library Python package supports dbdeploy exports and Experiment Factory result JSON, audits exclusions and repeats, and writes CSV tables plus a readable report. Keep all inputs and generated results outside this public repository. See [analysis/README.md](analysis/README.md) for the mapping, majority rule, confidence intervals, quality indicators, unmeasurable labels and synthetic test command. The experiment itself is unchanged.
+Use `python3 -m analysis --export /private/study-export --label-key /private/label-key.csv --out /private/results` after collection. The standard-library Python package supports dbdeploy exports and Experiment Factory result JSON, audits exclusions and repeats, and writes CSV tables plus a readable report. Keep all inputs and generated results outside this public repository. See [analysis/README.md](analysis/README.md) for the mapping, majority rule, confidence intervals, quality indicators, unmeasurable labels and synthetic test command.
 
 ## Event boundary pilot
 

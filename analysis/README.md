@@ -91,7 +91,7 @@ All rate intervals are two-sided 95% Wilson score intervals, using `z=1.95996398
 - `boxes.csv`: boxes from included trials, with validation flags, normalized coordinates, centroid, area fraction and video time. Invalid categories, missing/nonfinite coordinates, nonpositive dimensions, out-of-picture bounds or timestamps outside the clip are excluded from geometry summaries. One participant's several examples remain several boxes.
 - `box_summary.csv`: per-clip and pooled category box/participant counts, mean centroid, median area/time and centroid counts in top/middle/bottom thirds. Summaries weight boxes equally and describe examples across frames; they do not score localization against the pipeline, which has no boxes.
 - `unscored_labels.csv`: labels that the survey cannot measure and why.
-- `report.md`: readable coverage, scoring, agreement, ratings, box locations and quality summary with limitations.
+- `report.md`: readable coverage, scoring, interrupted viewings, agreement, ratings, box locations and quality summary with limitations.
 - `provenance.json`: analysis-method version, Python version, inclusion option, mapping, SHA-256 hashes of the input session files and label key. It omits raw identifiers and private paths. Preserve the code commit alongside this file for reproducibility.
 
 Completion time prefers server `finished_at − started_at`; otherwise it uses the maximum jsPsych `time_elapsed` of a finished session in seconds. Browser timing can reset on reload; `page_loads` and `completion_time_source` make that visible. For unfinished sessions completion time is missing and `observed_elapsed_seconds` describes saved progress only. No practice, speed, timeout-count or box threshold is an undisclosed participant-quality exclusion.

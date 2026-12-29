@@ -87,7 +87,7 @@ event_boundary_pilot/
   config.json                  run assets for the host; estimated time 13 minutes
   stimuli.js                   study address (study_base, the hosted build) and completion_bonus_usd
   study.js                     manifest and list validation, list assignment (also used by Node tests)
-  helpers.js                   time limits, timer, frame size, clip prefetching
+  helpers.js                   time limits, timer, viewing record, frame size, clip prefetching
   plugin-boundary-judgement.js one trial: autoplay, two answers, timeouts, media errors
   consent.js                   IRB 79011 text, identical to video_rating_pilot/consent.js
   experiment.js                loading, consent, instructions, examples, practice, main list, inactivity endings
@@ -203,7 +203,7 @@ Each clip is a `boundary_judgement` row with:
 - `clip_id` (the manifest trial ID), `exp_stage` (`practice` or `main`), `trial_role` (`practice`, `main` or `attention_check`), and `list_position` (1-based; null in practice).
 - `response` (`boundary`, `no_boundary`, or null), `response_method` (`key` or `button`), and `rt` in ms from the end of the clip.
 - `timed_out` and `timeout_step` (`response` or `start`), `played_fully`, `media_error`, `playback_start_delay_ms`, `stall_ms`, `clip_seconds` and `trial_duration_ms`.
-- How the clip was watched, recorded only: nothing the participant sees depends on it, and no answer is excluded for it. `hidden_count` and `hidden_ms` say how often and for how long the page was hidden (another tab or a minimized window) between the start and end of play. `hidden_clip_seconds` is how much of the clip passed meanwhile: Chrome pauses a silent clip in a hidden page but plays on one with sound. `window_unfocused` is true if the browser window lacked focus at any time during play. `playback_rates` lists the speeds in order (`[1]` normally) and `playback_rate_changed` is true if it was ever other than 1. These are null when the clip never started to play, and add up over retries. `window_width_at_start` and `window_height_at_start` are the window's inner size in CSS pixels when the clip starts, and `smallest_window_width` and `smallest_window_height` the smallest of each from then until the row is finished, answering included: the frame keeps its size, so a smaller window can push part of the picture or the buttons off the screen. `pixel_ratio_at_start` is `devicePixelRatio`, and `pixel_ratio_changed` is true if it changed in that time, as zooming does. These are null too when the clip never started. `retry_count` and `earlier_errors` list the errors before each retry; `media_error` still holds only the final one.
+- How the clip was watched: `hidden_count` through `earlier_errors`, the same fields with the same meanings as in `video_rating_pilot`; see [its recorded data](../README.md#recorded-data). The clips are silent, so there are no sound fields. No answer is excluded for any of them.
 - For practice clips and control items, `expected_response` and `matches_expected` (null when unanswered). This records agreement with the intended answer; it is not a grade.
 
 The two `example` rows add `played_fully` (the clip reached its end at least once) and `media_error`.
