@@ -23,14 +23,16 @@ The repository holds the code, the trial builder, the scoring script, tests and 
 3. **Two example clips**, one with and one without an event boundary. Each caption says what happens in the clip and which answer we chose, with the reason. Continue unlocks once the clip has played.
 4. **How to answer.** Each clip plays once, automatically. After it ends, **F** or the left button means *Event boundary*, and **J** or the right button means *No event boundary*.
 5. **Four practice clips.** After each one, a page shows the participant's answer, the answer we would give and our reason. It never says right or wrong. The captions and feedback describe what happened in each clip and give the answer we chose with its reason, in the form "We saw the same activity throughout, so we chose No event boundary." They state no general rule about camera cuts. Practice crosses both answers with clips that do and do not change camera view.
-6. **The main list:** 69 clips in a fixed random order, with no feedback. A progress bar shows how far along the participant is, and there is a short break halfway. Data are saved after every clip.
-7. **Finish**, which repeats the bonus promise and submits through the host.
+6. **The main list:** 69 clips in a fixed random order, with no feedback. A progress bar shows how far along the participant is, and there is a short break halfway.
+7. **The end.** The study ends by itself after the last clip. The host page then says it is complete, makes the final save and returns the participant.
+
+Data are saved after consent and after every practice and main-list clip but the last, whose answer is in the host's final save. A complete session of the current build makes **74 saves**: 1 after consent, 4 in practice, 68 in the main list and the final one.
 
 **Control items.** Each list holds four control items, recorded as `attention_check` rows. Two are obvious splices of unrelated scenes, with the intended answer Event boundary. Two are continuous shots, with the intended answer No event boundary. Answering yes to every cut would therefore match all four, so they cannot show that someone attended to the task. They are descriptive only: they are **never used to exclude a participant, reject a submission or reduce pay**. The same holds for practice answers.
 
 **Sound.** Every clip is silent. The builder drops sound from all clips, because only some source videos have it and the task is visual.
 
-**Completion bonus.** The instructions and the final page say "you will receive a bonus of $X for completing all clips", with X taken from `completion_bonus_usd` in `stimuli.js` (default $0.80, as in `video_rating_pilot`). Every participant who finishes is eligible. Neither the experiment nor the deployment server pays it. On dbdeploy, the operator approves the submissions, then runs `dbdeploy bonus prepare` and `dbdeploy bonus pay` from their own machine; the amount is the study file's `[bonus]` setting (see [Deployment](#deployment)). The scoring script writes no payment list for a dbdeploy export, because it names people by session pseudonym. For an export that carries Prolific IDs, the scoring script writes the payment list at the amount the operator passes as `--bonus-usd`, and the operator pays it with Prolific's bulk bonus. Put the same amount in the Prolific study description.
+**Completion bonus.** The instructions say "you will receive a bonus of $X for completing all clips", with X taken from `completion_bonus_usd` in `stimuli.js` (default $0.80, as in `video_rating_pilot`). Every participant who finishes is eligible. Neither the experiment nor the deployment server pays it. On dbdeploy, the operator approves the submissions, then runs `dbdeploy bonus prepare` and `dbdeploy bonus pay` from their own machine; the amount is the study file's `[bonus]` setting (see [Deployment](#deployment)). The scoring script writes no payment list for a dbdeploy export, because it names people by session pseudonym. For an export that carries Prolific IDs, the scoring script writes the payment list at the amount the operator passes as `--bonus-usd`, and the operator pays it with Prolific's bulk bonus. Put the same amount in the Prolific study description.
 
 **Timing.** The estimate is 13 minutes. A local demo run of an earlier, 74-clip build took 8.5 minutes in all. On 2026-12-28 the pilot was taken from arrival to scored export on a local copy of the deployment server (dbdeploy). The measured time was about 4 minutes of loading, clip playback and fixed waits, and about 13 minutes for a person who reads every page.
 
@@ -40,7 +42,7 @@ The video is large: the widest 16:9 frame that fits the window, up to 1280 px. E
 
 This plan is fixed before any data are seen. `python3 -m analysis.event_boundary` implements it (see [Scoring](#scoring)).
 
-**Valid judgements.** One snapshot per participant: the earliest final save, else the latest progress save. Sessions that were freed, ended early or (by default) never finished are excluded. A main-list judgement counts when it names this build and a clip in the key, the clip played fully, did not time out or fail, and an answer was given. A participant's first valid answer to a clip is the only one counted.
+**Valid judgements.** One snapshot per participant: the earliest final save, else the latest progress save. Sessions that were freed, ended early or (by default) never finished are excluded. A main-list judgement counts when it names this build and a clip in the key, the clip played fully, did not time out or fail, and an answer was given. Within that snapshot, a participant's first valid answer to a clip is the only one counted. Reloading the page starts the study over, so the final save of someone who reloaded partway holds, and the scorer counts, their second viewing of the clips they had already seen. The first viewings are in the server's raw export (`dbdeploy export --raw`). This holds for dbdeploy, which keeps every save; Experiment Factory overwrites the earlier progress save, so its results do not hold them.
 
 **Primary measure: the difference in yes rates.** For each research clip, take the share of its valid judgements that say Event boundary. Average these shares with equal weight over the proposal clips, and separately over the no-proposal clips. The headline is the proposal mean minus the no-proposal mean, in percentage points. A clip nobody judged validly stays missing; it never counts as zero. The report gives both means, the difference, the clips and judgements behind each, and valid and excluded judgements by list and kind of clip.
 
@@ -77,7 +79,6 @@ They follow `video_rating_pilot`, and live in `eventBoundaryLimits` in `helpers.
 - If the browser refuses autoplay, a Play button appears and must be pressed within 30 seconds.
 - Loading and buffering never use up an allowance.
 - A timed-out clip is recorded unanswered, and the study moves on. A third timed-out clip, or a timed-out screen, ends the session on a page asking the participant to return the submission. That ending calls `dataSync()` but never finishes the trial, so the session cannot be completed.
-- Finish submits by itself after 60 seconds.
 
 ## Files
 
@@ -86,7 +87,7 @@ event_boundary_pilot/
   config.json                  run assets for the host; estimated time 13 minutes
   stimuli.js                   study address (study_base, the hosted build) and completion_bonus_usd
   study.js                     manifest and list validation, list assignment (also used by Node tests)
-  helpers.js                   time limits, timer, frame size, clip prefetching
+  helpers.js                   time limits, timer, viewing record, frame size, clip prefetching
   plugin-boundary-judgement.js one trial: autoplay, two answers, timeouts, media errors
   consent.js                   IRB 79011 text, identical to video_rating_pilot/consent.js
   experiment.js                loading, consent, instructions, examples, practice, main list, inactivity endings
@@ -176,7 +177,7 @@ python3 scripts/serve_event_boundary_demo.py --build /private/dbp-event-boundary
   --save-dir /private/demo-saves
 ```
 
-Open the printed `http://127.0.0.1:8790/` in Chrome (`?group_index=3` picks list 4). The server listens on this machine only. It serves the experiment from this folder and the build's `study/` folder at `/study/`, with byte ranges. The page mirrors the host contract: `window.efVars`, `window.dataSync()` after each clip, and an upload when the session finishes. With `--save-dir`, each save is written as a session record that the scoring script reads; saves must carry the session name the server issued. jsPsych 7.3.1 loads from the jsDelivr CDN unless `--jspsych-dir` names a local copy, such as a deploy server's `static/jspsych7`.
+Open the printed `http://127.0.0.1:8790/` in Chrome (`?group_index=3` picks list 4). The server listens on this machine only. It serves the experiment from this folder and the build's `study/` folder at `/study/`, with byte ranges. The page mirrors the host contract: `window.efVars`, `window.dataSync()` after consent and after each clip but the last, and an upload when the session finishes. With `--save-dir`, each save is written as a session record that the scoring script reads; saves must carry the session name the server issued. jsPsych 7.3.1 loads from the jsDelivr CDN unless `--jspsych-dir` names a local copy, such as a deploy server's `static/jspsych7`.
 
 ## Deployment
 
@@ -202,9 +203,12 @@ Each clip is a `boundary_judgement` row with:
 - `clip_id` (the manifest trial ID), `exp_stage` (`practice` or `main`), `trial_role` (`practice`, `main` or `attention_check`), and `list_position` (1-based; null in practice).
 - `response` (`boundary`, `no_boundary`, or null), `response_method` (`key` or `button`), and `rt` in ms from the end of the clip.
 - `timed_out` and `timeout_step` (`response` or `start`), `played_fully`, `media_error`, `playback_start_delay_ms`, `stall_ms`, `clip_seconds` and `trial_duration_ms`.
+- How the clip was watched: `hidden_count` through `earlier_errors`, the same fields with the same meanings as in `video_rating_pilot`; see [its recorded data](../README.md#recorded-data). The clips are silent, so there are no sound fields. No answer is excluded for any of them.
 - For practice clips and control items, `expected_response` and `matches_expected` (null when unanswered). This records agreement with the intended answer; it is not a grade.
 
-The `end` row adds `practice_total`, `practice_matching_count`, `attention_total` and `attention_matching_count`. An inactivity ending writes an `inactivity_end` row, as in `video_rating_pilot`.
+The two `example` rows add `played_fully` (the clip reached its end at least once) and `media_error`.
+
+The `end` row, written without a click just before the study ends, adds `practice_total`, `practice_matching_count`, `attention_total` and `attention_matching_count`. An inactivity ending writes an `inactivity_end` row, as in `video_rating_pilot`.
 
 ## Scoring
 
@@ -217,15 +221,15 @@ The input can be a dbdeploy export folder, Experiment Factory result JSON, or th
 
 The scorer follows the [analysis plan](#analysis-plan). A main-trial row is excluded when its `build_id` differs from the key's (`wrong_build`), when its `clip_id` is not in the key (`not_in_key`), or when the clip timed out, failed to play, did not play fully or was not answered. `--include-partial` also scores valid trials of unfinished sessions, as a sensitivity check written to a separate folder.
 
-- `report.md`: the question and its scope, the primary difference with its interval, the three robustness checks, the leave-one-video-out range, valid judgements by list, the secondary majority measure, and participant summaries.
+- `report.md`: the question and its scope, the primary difference with its interval, the three robustness checks, the interrupted viewings, the leave-one-video-out range, valid judgements by list, the secondary majority measure, and participant summaries.
 - `contrast.csv`: the primary difference and each robustness check, with both means, the 95% resampling interval in percentage points, and the clips and judgements behind each. For the shared-video check, `videos` counts the contributing videos and `videos_eligible` those that supply both kinds of clip.
 - `leave_one_video_out.csv`: the primary difference without each source video, and its shift.
 - `coverage.csv`: participants and included and excluded judgements by list and kind of clip.
 - `trials.csv`: per research clip, including clips nobody judged, the number of judgements, the proportion judging a boundary with a 95% Wilson interval, and the majority answer.
 - `sources.csv`: the secondary measure; for each kind of clip, the share of judged clips a strict majority calls a boundary, with a 95% Wilson interval. Ties count as not boundary.
-- `participants.csv`: practice and control-item answers matching the intended answer, timed-out clips, completion and `bonus_eligible`.
+- `participants.csv`: practice and control-item answers matching the intended answer, example clips not played to their end, page loads (more than one means a reload; empty when the export does not say), timed-out clips, completion and `bonus_eligible`. Nobody is excluded for a reload.
 - `bonus.csv`: the payment list, one `PROLIFIC_PID,amount` line for each participant whose session finished (not ended early or freed), at the `--bonus-usd` amount, ready for Prolific's bulk bonus. It is not written for a dbdeploy export, whose sessions carry pseudonyms in place of Prolific IDs; the report then says that the operator pays with `dbdeploy bonus prepare` and `dbdeploy bonus pay`.
-- `judgements.csv`: the audit of every main-trial row, with its exclusion reason. Also `provenance.json` (input hashes, `build_id`, bonus amount, null for a dbdeploy export, and the resampling settings).
+- `judgements.csv`: the audit of every main-trial row, with its exclusion reason and viewing record. Also `provenance.json` (input hashes, `build_id`, bonus amount, null for a dbdeploy export, and the resampling settings).
 
 ## Tests
 

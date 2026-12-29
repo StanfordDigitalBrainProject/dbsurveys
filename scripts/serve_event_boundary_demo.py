@@ -5,11 +5,11 @@
 
 Open the printed address in Chrome. `?group_index=N` picks list N the way the
 deploy host does. The page mirrors the host contract: `window.efVars`,
-`window.dataSync()` after each clip, and an on_finish upload. Each save is kept
-in memory, and with --save-dir also written there as a session record that
-`python3 -m analysis.event_boundary` reads. Nothing leaves this machine except
-jsPsych itself, which loads from a public CDN unless --jspsych-dir names a
-local copy (a deploy server's static/jspsych7 folder).
+`window.dataSync()` after consent and after each clip but the last, and an
+on_finish upload. Each save is kept in memory, and with --save-dir also written
+there as a session record that `python3 -m analysis.event_boundary` reads.
+Nothing leaves this machine except jsPsych itself, which loads from a public CDN
+unless --jspsych-dir names a local copy (a deploy server's static/jspsych7 folder).
 """
 import argparse
 import json

@@ -181,7 +181,7 @@ function runtime(search='') {
   const context=vm.createContext({URL,URLSearchParams,Map,Set,fetch,jsPsychModule:{ParameterType:{FUNCTION:'function'}},
     document:{currentScript:{src:'https://example.org/assets/stimuli.js'}},
     window:{location:{search},innerWidth:1280,innerHeight:720,matchMedia:()=>({matches:true})},
-    jsPsych:{data:{addProperties:p=>Object.assign(added,p),get:()=>({last:()=>({values:()=>[added.lastTrial]})})}},
+    jsPsych:{data:{addProperties:p=>Object.assign(added,p),get:()=>({filter:({trial_id})=>({last:()=>({values:()=>trial_id==='video_rating'?[added.lastTrial]:[]})})})}},
     jsPsychInstructions:'instructions',jsPsychHtmlButtonResponse:'buttons',jsPsychCallFunction:'call',jsPsychVideoRating:'video'});
   for(const file of ['stimuli.js','pool.js','helpers.js','consent.js','experiment.js']) vm.runInContext(fs.readFileSync(path.join(dir,file),'utf8'),context);
   assert.equal(context.videoRatingPilotSettings.manifest,'study/pool.json','deploy loads the study manifest');
@@ -320,7 +320,7 @@ test('no participant-visible page outside the consent text mentions pay', () => 
     }
   }
   const text=shown.join(' ');
-  for (const page of ['Video Rating Pilot','While each video plays','Practice feedback','Playback failed','Practice complete','Thank you']) assert.ok(text.includes(page),page);
+  for (const page of ['Video Rating Pilot','While each video plays','Practice feedback','Playback failed','Practice complete']) assert.ok(text.includes(page),page);
   const pay=/\$\s*\d|\bpa(y|id)\b|bonus|compensat/i;
   assert.ok(pay.test('You will be paid $2.40 for this study.'),'the check rejects a stated amount');
   assert.doesNotMatch(text,pay,'the survey itself states no pay');
@@ -415,4 +415,98 @@ test('session records three timed-out videos across stages and holds the timelin
   assert.equal(synced,1);assert.equal(finished,0);assert.match(display.innerHTML,/return.*Prolific/);
   assert.equal(records.at(-1).trial_id,'inactivity_end');assert.equal(records.at(-1).early_end_reason,'video_timeout_limit');
   session.end(display,'instructions_timeout');assert.equal(synced,1,'ending is idempotent');
+});
+
+// Real event targets stand in for the page and its video, on a clock the test moves.
+function watching(context) {
+  let now = 0;
+  const video = Object.assign(new EventTarget(), {playbackRate: 1, currentTime: 0, muted: false, volume: 1, duration: 3, readyState: 4,
+    style: {}, load() {}, pause() {}, play: () => Promise.resolve()});
+  Object.assign(context, {performance: {now: () => now}, setInterval: () => 1, clearInterval: () => {},
+    document: Object.assign(new EventTarget(), {hidden: false, focused: true, hasFocus() {return this.focused;}})});
+  const listeners = new EventTarget();
+  for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent']) context.window[name] = listeners[name].bind(listeners);
+  Object.assign(context.window, {innerWidth: 1280, innerHeight: 800, devicePixelRatio: 2});
+  return {video, at: ms => {now = ms;}, fire: name => video.dispatchEvent(new Event(name)),
+    hide(hidden) {context.document.hidden = hidden; context.document.dispatchEvent(new Event('visibilitychange'));},
+    blur: () => listeners.dispatchEvent(new Event('blur')),
+    resize(innerWidth, innerHeight, devicePixelRatio = 2) {
+      Object.assign(context.window, {innerWidth, innerHeight, devicePixelRatio}); listeners.dispatchEvent(new Event('resize'));},
+    speed(rate) {video.playbackRate = rate; video.dispatchEvent(new Event('ratechange'));}};
+}
+const plain = value => JSON.parse(JSON.stringify(value));
+
+test('data are saved after consent and after every clip but the last, whose answers the final save holds', () => {
+  const {context}=runtime();let synced=0;context.window.dataSync=()=>synced++;
+  const nodes=Array.from(context.videoRatingPilotTimeline(study,studyLists,new URLSearchParams()));
+  const clips=nodes.filter(n=>n.type==='video'), calls=nodes.filter(n=>n.type==='call');
+  assert.equal(clips.length,21);
+  assert.equal(calls[0],nodes[1],'the first save directly follows consent');
+  for(const clip of clips) {
+    const at=nodes.indexOf(clip);
+    assert.ok(nodes[at+1].conditional_function,'a third timed-out video ends the session before the save');
+    if(clip===clips.at(-1)) continue;
+    assert.ok(calls.includes(nodes[at+2]),'practice clips are saved before their feedback');
+  }
+  for(const call of calls) call.func();
+  assert.equal(synced,21,'consent, 5 practice clips and 15 test clips; the host adds the final save');
+  const end=nodes.at(-1);
+  assert.equal(end.data.trial_id,'end');assert.equal(end.type,'call','no button to press');
+  assert.deepEqual(nodes.slice(nodes.indexOf(clips.at(-1))+2),[end],'only the end follows the last clip, so no progress save can overtake the final one');
+  assert.equal(context.videoRatingPilotLimits.finish,undefined);
+});
+
+test('an idle consent page ends at ten minutes without recording, saving or finishing anything', () => {
+  const {context,added}=runtime();let now=0,tick,synced=0,finished=0;const written=[];
+  const element=()=>({dataset:{},setAttribute(){},appendChild(){}});const section=element();
+  const display={innerHTML:'',querySelector:s=>s==='.video-rating-pilot'?section:null};
+  Object.assign(context,{Date:{now:()=>now},setInterval:fn=>{tick=fn;return 1;},clearInterval:()=>{},
+    MutationObserver:class{observe(){}disconnect(){}}});
+  context.document.createElement=element;context.window.dataSync=()=>synced++;
+  Object.assign(context.jsPsych,{getDisplayElement:()=>display,finishTrial:()=>finished++});
+  context.jsPsych.data.write=d=>written.push(d);
+  const consent=context.videoRatingPilotTimeline(study,studyLists,new URLSearchParams())[0], before={...added};
+  consent.on_load();now=599900;tick();assert.equal(display.innerHTML,'');
+  now=600000;tick();assert.match(display.innerHTML,/Study ended for inactivity/);
+  now=1300000;tick();
+  assert.deepEqual([synced,finished,written],[0,0,[]]);assert.deepEqual(added,before);
+});
+
+function openVideo() {
+  const {context}=runtime(), page=watching(context), elements={video:page.video}, results=[];
+  vm.runInContext(fs.readFileSync(path.join(dir,'plugin-video-rating.js'),'utf8'),context);
+  const element=()=>({style:{},classList:{add(){},remove(){}},reset(){},focus(){},hidden:false});
+  const display={innerHTML:'',querySelector:s=>s.includes(':checked')?null:elements[s]||(elements[s]=element())};
+  new context.jsPsychVideoRating({finishTrial:data=>results.push(plain(data))}).trial(display,{video_url:'clip.mp4',heading:'Video',prompt:'Watch'});
+  return {...page,results,click:s=>elements[s].onclick()};
+}
+
+test('a video row records hidden time, speed, sound and the error before a successful retry', async () => {
+  const clip=openVideo();
+  clip.video.error={code:2};clip.fire('error');clip.click('.retry');clip.video.error=null;
+  clip.video.volume=.5;clip.fire('volumechange');
+  clip.click('.play');clip.fire('playing');
+  clip.at(100);clip.hide(true);clip.video.currentTime=.25;clip.at(350);clip.hide(false);
+  clip.speed(2);clip.video.muted=true;clip.fire('volumechange');clip.blur();
+  clip.fire('ended');clip.resize(1000,900,2.5);clip.resize(1280,520);clip.at(900);clip.hide(true);clip.at(1500);
+  clip.video.error={code:3};clip.fire('error');clip.click('.skip');
+  const [row]=clip.results;
+  assert.deepEqual({hidden_ms:row.hidden_ms,hidden_count:row.hidden_count,hidden_clip_seconds:row.hidden_clip_seconds,window_unfocused:row.window_unfocused,
+    playback_rates:row.playback_rates,playback_rate_changed:row.playback_rate_changed,muted_at_start:row.muted_at_start,
+    volume_at_start:row.volume_at_start,sound_changed:row.sound_changed,retry_count:row.retry_count,earlier_errors:row.earlier_errors},
+  {hidden_ms:250,hidden_count:1,hidden_clip_seconds:.25,window_unfocused:true,playback_rates:[1,2],playback_rate_changed:true,muted_at_start:false,
+    volume_at_start:.5,sound_changed:true,retry_count:1,earlier_errors:['media_error_2']});
+  assert.equal(row.media_error,'media_error_3');assert.equal(row.played_through,true);
+  assert.deepEqual([row.window_width_at_start,row.window_height_at_start,row.smallest_window_width,row.smallest_window_height,
+    row.pixel_ratio_at_start,row.pixel_ratio_changed],[1280,800,1000,520,2,true],'size is followed while the questions are open');
+});
+
+test('a video that is never played claims nothing about how it was watched', () => {
+  const clip=openVideo();
+  clip.video.error={code:4};clip.fire('error');clip.click('.skip');
+  const [row]=clip.results;
+  for(const field of ['hidden_ms','hidden_count','hidden_clip_seconds','window_unfocused','playback_rates','playback_rate_changed','muted_at_start','volume_at_start','sound_changed',
+    'window_width_at_start','window_height_at_start','smallest_window_width','smallest_window_height','pixel_ratio_at_start','pixel_ratio_changed'])
+    assert.equal(row[field],null,field);
+  assert.equal(row.retry_count,0);assert.deepEqual(row.earlier_errors,[]);
 });

@@ -11,6 +11,7 @@ from statistics import median
 
 from .loader import input_files, load_export
 from .scoring import MAPPINGS, analyze, load_key
+from .viewing import COLUMNS, SOUND_COLUMNS, viewing_summary
 
 # Empty tables still have useful headers.
 EMPTY_HEADERS = {
@@ -18,7 +19,7 @@ EMPTY_HEADERS = {
                 'trial_exclusion_reason','list_id','list_position','finished','video_timeout_step',
                 'media_error','played_through','rt_ms','video_duration','video_width','video_height',
                 'boxes','captions','other_text','logos','scene_text','captions_distraction',
-                'other_text_distraction','logos_distraction'],
+                'other_text_distraction','logos_distraction',*COLUMNS,*SOUND_COLUMNS],
     'boxes': ['participant','clip_id','category','box_index','valid','exclusion_reason',
               'x','y','width','height','video_time','center_x','center_y','area'],
     'agreement': ['clip_id','group','label','pipeline','rater_n','yes_n','no_n','unknown_n',
@@ -91,7 +92,8 @@ def report(answers, participants, snapshots, tables, include_partial):
         'are not modeled, and neither the selected clip pool nor missing coverage supports a dataset-wide prevalence estimate. '
         'agreement.csv reports raw Yes proportions (with Wilson intervals), majority-side agreement, and pairwise '
         'agreement per clip and label. Proportions use determinate answers; unknown_n makes the denominator visible. '
-        'Unequal ratings per clip are not pooled into a participant-weighted accuracy estimate.', '', '## Agreement', '']
+        'Unequal ratings per clip are not pooled into a participant-weighted accuracy estimate.', '',
+        '## Interrupted viewings (descriptive)', '', *viewing_summary(answers), '', '## Agreement', '']
     for mapping in MAPPINGS:
         if mapping.mode == 'unscored':
             continue
@@ -145,7 +147,7 @@ def run(export, label_key, out, include_partial=False):
     key = load_key(label_key)
     tables = analyze(answers,key)
     tables.update(answers=answers, participants=participants, snapshots=snapshots)
-    provenance = dict(analysis_version=1, created_at=datetime.now(timezone.utc).isoformat(),
+    provenance = dict(analysis_version=2, created_at=datetime.now(timezone.utc).isoformat(),
         python=platform.python_version(), include_partial=include_partial,
         inputs=[dict(input_number=i+1, sha256=hashlib.sha256(p.read_bytes()).hexdigest())
                 for i,p in enumerate(input_files(export))],

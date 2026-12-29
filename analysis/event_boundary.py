@@ -39,10 +39,11 @@ from collections import defaultdict
 from pathlib import Path
 
 from .__main__ import write_csv
-from .loader import boolean, decode, input_files, number, timestamp
+from .loader import boolean, decode, input_files, number, timestamp, viewing
 from .scoring import wilson
+from .viewing import viewing_summary
 
-METHOD_VERSION = 'event-boundary-analysis-v4'
+METHOD_VERSION = 'event-boundary-analysis-v5'
 REPOSITORY = Path(__file__).resolve().parents[1]
 RESPONSES = ('boundary', 'no_boundary')
 # Trial sources in report order: proposed transitions, then clips with no proposal.
@@ -117,7 +118,7 @@ def normalize(record, index):
                 pid=None if pseudonymous else pid, pseudonymous=pseudonymous, snapshot=index + 1, trials=trials,
                 finished=finished, ended_early=ended,
                 freed=bool(record.get('freed_reason')), order=order, started_at=record.get('started_at'),
-                finished_at=record.get('finished_at'))
+                finished_at=record.get('finished_at'), page_loads=record.get('page_loads'))
 
 
 def select(sessions):
@@ -184,6 +185,7 @@ def judgements(chosen, key, build_id, include_partial):
                           rt_ms=number(row.get('rt')), included=not exclusion, exclusion_reason=exclusion,
                           trial_exclusion_reason=invalid)
             record.update({k: trial.get(k) for k in TRIAL_FIELDS})
+            record.update(viewing(row))
             rows.append(record)
     return rows
 
@@ -431,6 +433,8 @@ def participant_rows(chosen, groups, include_partial):
         clips = [r for r in session['trials'] if r.get('trial_id') == 'boundary_judgement']
         practice = [r for r in clips if r.get('trial_role') == 'practice']
         attention = [r for r in clips if r.get('trial_role') == 'attention_check']
+        # Exports from before the examples recorded this leave it unknown.
+        examples = [boolean(r.get('played_fully')) for r in session['trials'] if r.get('trial_id') == 'example']
 
         def matching(items):
             """Answers that match the intended answer; descriptive, never a grade."""
@@ -440,10 +444,12 @@ def participant_rows(chosen, groups, include_partial):
         out.append(dict(
             participant=participant, list_id=next((r.get('list_id') for r in session['trials'] if r.get('list_id')), None),
             export_snapshots=len(groups[participant]), finished=session['finished'], ended_early=session['ended_early'],
-            freed=session['freed'], exclusion_reason=session_reason(session, include_partial),
+            freed=session['freed'], page_loads=session['page_loads'],
+            exclusion_reason=session_reason(session, include_partial),
             practice_total=len(practice), practice_matching=matching(practice),
             practice_agreement=matching(practice) / len(practice) if practice else None,
             attention_total=len(attention), attention_matching=matching(attention),
+            examples_not_played_fully=None if None in examples or not examples else examples.count(False),
             timed_out_clips=sum(boolean(r.get('timed_out')) is True for r in clips),
             completion_seconds=(end - start) if session['finished'] and start is not None and end is not None and end >= start
             else (elapsed if session['finished'] and elapsed else None),
@@ -509,6 +515,7 @@ def report(contrasts, shifts, coverage, sources, trials, people, rows, include_p
     lines += ['', 'The three rows after the primary one are the prespecified robustness checks. '
               'Clips nobody judged validly stay missing, never zero'
               + (f'; {len(unjudged)} clip(s) have no valid judgement.' if unjudged else '; every clip was judged.'), '']
+    lines += ['## Interrupted viewings (descriptive)', '', *viewing_summary(rows), '']
     defined = [s for s in shifts if s['shift_pp'] is not None]
     lines += ['## Leave one video out', '']
     if defined:
@@ -533,6 +540,8 @@ def report(contrasts, shifts, coverage, sources, trials, people, rows, include_p
     practice = [p['practice_agreement'] for p in included if p['practice_agreement'] is not None]
     lines += [f'| Mean practice answers matching ours | {fmt(statistics.fmean(practice) if practice else None)} |',
               f'| All control items matching the intended answer | {sum(bool(p["attention_total"]) and p["attention_matching"] == p["attention_total"] for p in included)} of {len(included)} |',
+              f'| Participants with an example clip that failed or did not play to its end | {sum((p["examples_not_played_fully"] or 0) > 0 for p in included)} of {sum(p["examples_not_played_fully"] is not None for p in included)} recorded |',
+              f'| Participants with more than one page load (a reload starts the study over) | {sum((p["page_loads"] or 0) > 1 for p in included)} of {sum(p["page_loads"] is not None for p in included)} recorded |',
               f'| Participants with a timed-out clip | {sum(p["timed_out_clips"] > 0 for p in included)} |',
               f'| Median completion (s) | {fmt(statistics.median([p["completion_seconds"] for p in included if p["completion_seconds"]]) if any(p["completion_seconds"] for p in included) else None, 0)} |',
               '', 'Practice answers and the four control items (called attention checks in the data) are descriptive. '

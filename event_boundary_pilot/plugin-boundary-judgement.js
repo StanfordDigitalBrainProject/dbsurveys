@@ -23,7 +23,7 @@ var jsPsychBoundaryJudgement = (function (jspsych) {
         '<div class="error" hidden><p>The clip could not play. Retry, or skip it; a skipped clip is recorded as unanswered.</p>'+
         '<button type="button" class="retry">Retry</button><button type="button" class="skip">Skip this clip</button></div></section>';
       var q=function(s){return display.querySelector(s);};
-      var video=q('video');
+      var video=q('video'), viewing=eventBoundaryViewing(video);
       q('h2').textContent=trial.heading;
       if(trial.progress!==null) q('.progress span').style.width=Math.round(trial.progress*100)+'%';
       function status(text){q('.status').textContent=text;}
@@ -38,15 +38,15 @@ var jsPsychBoundaryJudgement = (function (jspsych) {
       function setAnswers(open){display.querySelectorAll('.answer').forEach(function(b){b.disabled=!open;});}
       function finish(response,via){
         if(phase==='finished') return;
-        phase='finished';stopClock();video.pause();document.removeEventListener('keydown',onKey);
+        phase='finished';stopClock();viewing.end();video.pause();document.removeEventListener('keydown',onKey);
         if(stallStarted!==null) stallMs+=performance.now()-stallStarted;
-        jsPsych.finishTrial({response:response, response_method:via,
+        jsPsych.finishTrial(Object.assign({response:response, response_method:via,
           rt:response && answerOpened!==null ? Math.round(performance.now()-answerOpened) : null,
           timed_out:timeoutStep!==null, timeout_step:timeoutStep, played_fully:playedFully,
           media_error:mediaError,
           playback_start_delay_ms:playbackStarted===null ? null : Math.round(playbackStarted-started),
           stall_ms:Math.round(stallMs), clip_seconds:Number.isFinite(video.duration) ? video.duration : null,
-          trial_duration_ms:Math.round(performance.now()-started)});
+          trial_duration_ms:Math.round(performance.now()-started)},viewing.data()));
       }
       function onKey(event){
         var answer=answers.find(function(a){return a.code===event.code;});
@@ -72,24 +72,25 @@ var jsPsychBoundaryJudgement = (function (jspsych) {
       video.addEventListener('canplay',function(){if(phase==='loading')play();});
       video.addEventListener('playing',function(){
         if(playbackStarted===null) playbackStarted=performance.now();
+        if(phase==='playing') viewing.start();
         if(stallStarted!==null){stallMs+=performance.now()-stallStarted;stallStarted=null;}
       });
       video.addEventListener('waiting',function(){if(phase==='playing' && playbackStarted!==null && stallStarted===null)stallStarted=performance.now();});
       video.addEventListener('ended',function(){
         if(phase!=='playing') return;
-        playedFully=true;phase='answer';setAnswers(true);
+        viewing.stop();playedFully=true;phase='answer';setAnswers(true);
         status('Was there an event boundary in this clip? Press F or J, or click a button.');
         answerOpened=performance.now();startClock('response',eventBoundaryLimits.response,eventBoundaryLimits.responseWarning);
       });
       video.addEventListener('error',function(){
         if(phase==='finished') return;
         mediaError=video.error ? 'media_error_'+video.error.code : 'playback_failed';
-        phase='error';stopClock();setAnswers(false);q('.play').hidden=true;
+        phase='error';viewing.stop();stopClock();setAnswers(false);q('.play').hidden=true;
         q('.error').hidden=false;status('');
       });
       q('.retry').onclick=function(){
         if(phase!=='error') return;
-        mediaError=null;playedFully=false;playbackStarted=null;answerOpened=null;phase='loading';
+        viewing.retry(mediaError);mediaError=null;playedFully=false;playbackStarted=null;answerOpened=null;phase='loading';
         q('.error').hidden=true;video.src=trial.video_url;video.load();
       };
       q('.skip').onclick=function(){if(phase==='error')finish(null,null);};

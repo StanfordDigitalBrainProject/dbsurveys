@@ -17,7 +17,7 @@ function runtime({search = '', efVars, studyBase} = {}) {
   const added = {}, written = [];
   const data = {addProperties: p => Object.assign(added, p), write: d => written.push(d),
     addDataToLastTrial: d => Object.assign(written[written.length - 1], d),
-    get: () => ({last: () => ({values: () => [added.lastTrial]})})};
+    get: () => ({filter: ({trial_id}) => ({last: () => ({values: () => trial_id === 'boundary_judgement' ? [added.lastTrial] : []})})})};
   const context = vm.createContext({URL, URLSearchParams, Map, Set, fetch, structuredClone,
     jsPsychModule: {ParameterType: {FUNCTION: 'function', STRING: 'string', FLOAT: 'float', BOOL: 'bool'}},
     document: {currentScript: {src: 'https://deploy.example/exp/stimuli.js'}},
@@ -125,7 +125,7 @@ test('instructions define an event boundary, describe camera views neutrally, an
   assert.ok(order.lastIndexOf('example') < order.indexOf('how_to_answer'));
 });
 
-test('practice has feedback after each clip; the main list follows with a halfway break and a save after each clip', () => {
+test('practice has feedback after each clip; the main list follows with a halfway break and a save after each clip but the last', () => {
   const {nodes, flat, added} = timeline({efVars: {group_index: 0}});
   const clips = flat.filter(n => n.data && n.data.trial_id === 'boundary_judgement');
   const practice = clips.filter(n => n.data.trial_role === 'practice');
@@ -140,8 +140,15 @@ test('practice has feedback after each clip; the main list follows with a halfwa
   const breakIndex = flat.findIndex(n => n.data && n.data.trial_id === 'break');
   const firstMain = flat.indexOf(main[0]);
   assert.equal(flat.slice(firstMain, breakIndex).filter(n => main.includes(n)).length, Math.floor(main.length / 2));
-  const saves = flat.filter(n => n.type === 'call');
-  assert.equal(saves.length, main.length);
+  const saves = nodes.filter(n => n.data && n.data.trial_id === 'save');
+  assert.equal(saves.length, practice.length + main.length, 'a save after consent and after every clip but the last');
+  assert.equal(nodes[1], saves[0], 'the first save directly follows consent');
+  for (const clip of clips) {
+    const at = nodes.indexOf(clip);
+    assert.ok(nodes[at + 1].conditional_function, 'a third timed-out clip ends the session before the save');
+    if (clip === clips[clips.length - 1]) continue;
+    assert.ok(saves.includes(nodes[at + 2]), 'practice clips are saved before their feedback');
+  }
   const trial = main.find(n => n.data.trial_role === 'main');
   const source = manifest.trials.find(t => t.trial_id === trial.data.clip_id);
   assert.equal(trial.video_url, 'https://media.example/study/' + source.video_url);
@@ -149,6 +156,9 @@ test('practice has feedback after each clip; the main list follows with a halfwa
   assert.equal(checks.length, manifest.attention_checks.length);
   assert.ok(checks.every(n => n.data.expected_response && !('source' in n.data)), 'attention checks are recorded apart');
   assert.equal(flat[flat.length - 1].data.trial_id, 'end');
+  assert.equal(flat[flat.length - 1].type, 'call', 'the study ends by itself, with no last button');
+  assert.deepEqual(nodes.slice(nodes.indexOf(main[main.length - 1]) + 2), [nodes[nodes.length - 1]],
+    'only the end follows the last clip, so no progress save can overtake the final one');
   assert.equal(added.study_id, manifest.study_id);
 });
 
@@ -229,7 +239,7 @@ test('the large frame fits the window', () => {
   assert.ok([[1000, 520], [1366, 640], [1920, 1080]].every(([w, h]) => width(w, h) <= w - 64 && width(w, h) * 9 / 16 <= h - 230 || width(w, h) === 480));
 });
 
-test('the configured completion bonus is promised in the instructions and on the final page', () => {
+test('the configured completion bonus is promised in the instructions', () => {
   const {context, added} = runtime();
   assert.equal(context.eventBoundaryPilotSettings.completion_bonus_usd, 0.8);
   context.eventBoundaryPilotSettings.completion_bonus_usd = 1.25;
@@ -240,10 +250,8 @@ test('the configured completion bonus is promised in the instructions and on the
     typeof n.stimulus === 'function' ? n.stimulus() : n.stimulus || '']);
   const promise = 'you will receive a bonus of $1.25 for completing all clips';
   const instructions = flat.find(n => n.type === 'instructions').pages;
-  const end = flat[flat.length - 1].stimulus;
   assert.ok(instructions[0].includes(promise));
-  assert.ok(end.includes(promise));
-  assert.deepEqual(screens.filter(text => /\$|bonus|\bpa(y|id)\b|reward/i.test(text)), [instructions[0], end]);
+  assert.deepEqual(screens.filter(text => /\$|bonus|\bpa(y|id)\b|reward/i.test(text)), [instructions[0]]);
 });
 
 test('consent comes first and renders the protocol 79011 text word for word', () => {
@@ -314,4 +322,113 @@ test('a reader who agrees just before ten minutes starts the study and is not ti
   assert.equal(calls.finished[0].consent_given, true);
   assert.equal(added.consent_given, true);
   at(1300); assert.doesNotMatch(display.innerHTML, /inactivity/);
+});
+
+// Real event targets stand in for the page and its video, on a clock the test moves.
+function watching(context) {
+  let now = 0;
+  const video = Object.assign(new EventTarget(), {playbackRate: 1, currentTime: 0, muted: false, volume: 1, duration: 3, readyState: 4,
+    style: {}, load() {}, pause() {}, play: () => Promise.resolve()});
+  Object.assign(context, {performance: {now: () => now}, setInterval: () => 1, clearInterval: () => {},
+    document: Object.assign(new EventTarget(), {hidden: false, focused: true, hasFocus() {return this.focused;}})});
+  const listeners = new EventTarget();
+  for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent']) context.window[name] = listeners[name].bind(listeners);
+  Object.assign(context.window, {innerWidth: 1280, innerHeight: 800, devicePixelRatio: 2});
+  return {video, at: ms => {now = ms;}, fire: name => video.dispatchEvent(new Event(name)),
+    hide(hidden) {context.document.hidden = hidden; context.document.dispatchEvent(new Event('visibilitychange'));},
+    blur: () => listeners.dispatchEvent(new Event('blur')),
+    resize(innerWidth, innerHeight, devicePixelRatio = 2) {
+      Object.assign(context.window, {innerWidth, innerHeight, devicePixelRatio}); listeners.dispatchEvent(new Event('resize'));},
+    speed(rate) {video.playbackRate = rate; video.dispatchEvent(new Event('ratechange'));}};
+}
+const plain = value => JSON.parse(JSON.stringify(value));
+const steady = {window_width_at_start: 1280, window_height_at_start: 800, smallest_window_width: 1280, smallest_window_height: 800,
+  pixel_ratio_at_start: 2, pixel_ratio_changed: false};
+const unknownSize = Object.fromEntries(Object.keys(steady).map(field => [field, null]));
+
+test('the viewing record counts hidden time, lost focus and speed only while the clip plays', () => {
+  const {context} = runtime(), page = watching(context);
+  const viewing = context.eventBoundaryViewing(page.video);
+  page.hide(true); page.at(500); page.hide(false); page.blur(); page.speed(2); page.speed(1);
+  assert.deepEqual(plain(viewing.data()), {hidden_ms: null, hidden_count: null, hidden_clip_seconds: null, window_unfocused: null,
+    playback_rates: null, playback_rate_changed: null, ...unknownSize, retry_count: 0, earlier_errors: []}, 'nothing is claimed before play');
+  page.at(1000); viewing.start();
+  const quiet = {hidden_ms: 0, hidden_count: 0, hidden_clip_seconds: 0, window_unfocused: false, playback_rates: [1], playback_rate_changed: false,
+    ...steady, retry_count: 0, earlier_errors: []};
+  assert.deepEqual(plain(viewing.data()), quiet);
+  page.at(1200); page.video.currentTime = 0.2; page.hide(true); page.at(1900.4); page.hide(false); // paused by the browser
+  page.speed(1.5); page.speed(1); page.blur();
+  page.at(2500); page.video.currentTime = 1; page.hide(true); viewing.start(); page.at(2800); page.video.currentTime = 1.3; viewing.stop();
+  page.at(9000); page.hide(false); page.speed(3);
+  assert.deepEqual(plain(viewing.data()), {...quiet, hidden_ms: 1000, hidden_count: 2, hidden_clip_seconds: 0.3, window_unfocused: true,
+    playback_rates: [1, 1.5, 1], playback_rate_changed: true}, 'after the clip nothing more is counted');
+});
+
+test('a clip that starts in a hidden, unfocused or sped-up page says so', () => {
+  const {context} = runtime(), page = watching(context);
+  Object.assign(context.document, {hidden: true, focused: false}); page.video.playbackRate = 2;
+  const viewing = context.eventBoundaryViewing(page.video);
+  viewing.start(); page.at(3000); page.video.currentTime = 3; viewing.stop();
+  assert.deepEqual(plain(viewing.data()), {hidden_ms: 3000, hidden_count: 1, hidden_clip_seconds: 3, window_unfocused: true,
+    playback_rates: [2], playback_rate_changed: true, ...steady, retry_count: 0, earlier_errors: []});
+});
+
+test('the window size is followed from the start of the clip until its row is finished', () => {
+  const {context} = runtime(), page = watching(context), viewing = context.eventBoundaryViewing(page.video);
+  const size = () => Object.fromEntries(Object.keys(steady).map(field => [field, plain(viewing.data())[field]]));
+  page.resize(700, 500); assert.deepEqual(size(), unknownSize, 'nothing is claimed before play');
+  page.resize(1280, 800); viewing.start(); assert.deepEqual(size(), steady);
+  page.resize(900, 850); page.resize(1400, 600); viewing.stop();
+  assert.deepEqual(size(), {...steady, smallest_window_width: 900, smallest_window_height: 600}, 'each side has its own minimum');
+  page.resize(640, 400, 4); page.resize(1280, 800); viewing.start(); viewing.end();
+  const last = {...steady, smallest_window_width: 640, smallest_window_height: 400, pixel_ratio_changed: true};
+  assert.deepEqual(size(), last, 'answering and retries count, and a zoom that was undone stays recorded');
+  page.resize(300, 300, 1); assert.deepEqual(size(), last, 'the next screen does not');
+});
+
+function openClip() {
+  const {context} = runtime(), page = watching(context), elements = {'video': page.video}, results = [];
+  const display = {innerHTML: '', querySelectorAll: () => [],
+    querySelector: s => elements[s] || (elements[s] = {style: {}, dataset: {}})};
+  new context.jsPsychBoundaryJudgement({finishTrial: data => results.push(plain(data))}).trial(display,
+    {video_url: 'clip.mp4', source: null, heading: 'Clip', progress: null});
+  const key = () => context.document.dispatchEvent(Object.assign(new Event('keydown', {cancelable: true}), {code: 'KeyF'}));
+  return {...page, results, key, click: s => elements[s].onclick()};
+}
+
+test('a retried clip keeps its earlier errors beside a clean media_error, with every existing column intact', () => {
+  const clip = openClip();
+  clip.video.error = {code: 2}; clip.fire('error'); clip.click('.retry');
+  clip.video.error = null; clip.fire('canplay'); clip.fire('playing');
+  clip.at(100); clip.hide(true); clip.video.currentTime = 0.25; clip.at(400); clip.hide(false);
+  clip.fire('ended'); clip.resize(1000, 520, 2.5); clip.at(900); clip.hide(true); clip.key();
+  assert.deepEqual(clip.results, [{response: 'boundary', response_method: 'key', rt: 500, timed_out: false, timeout_step: null,
+    played_fully: true, media_error: null, playback_start_delay_ms: 0, stall_ms: 0, clip_seconds: 3, trial_duration_ms: 900,
+    hidden_ms: 300, hidden_count: 1, hidden_clip_seconds: 0.25, window_unfocused: false, playback_rates: [1], playback_rate_changed: false,
+    ...steady, smallest_window_width: 1000, smallest_window_height: 520, pixel_ratio_changed: true, retry_count: 1, earlier_errors: ['media_error_2']}]);
+});
+
+test('a clip skipped after a failed retry keeps both errors and claims nothing about play', () => {
+  const clip = openClip();
+  clip.video.error = {code: 2}; clip.fire('error'); clip.click('.retry');
+  clip.video.error = {code: 4}; clip.fire('error'); clip.click('.skip');
+  const [row] = clip.results;
+  assert.deepEqual([row.media_error, row.earlier_errors, row.retry_count, row.hidden_ms, row.playback_rates],
+    ['media_error_4', ['media_error_2'], 1, null, null]);
+});
+
+test('each worked example records whether it failed and whether it played to its end', () => {
+  for (const [name, expected] of [['ended', {played_fully: true, media_error: null}],
+    ['error', {played_fully: false, media_error: 'media_error_4'}], [null, {played_fully: false, media_error: null}]]) {
+    const {context, flat} = timeline(), page = watching(context), elements = {video: page.video};
+    context.MutationObserver = class {observe() {} disconnect() {}};
+    context.jsPsych.getDisplayElement = () => ({querySelector: s => s === '.event-boundary' || s === '.consent-decline' ? null :
+      elements[s] || (elements[s] = {})});
+    const example = flat.find(n => n.data && n.data.trial_id === 'example'), row = {};
+    page.video.error = {code: 4};
+    example.on_load();
+    if (name) page.fire(name);
+    example.on_finish(row);
+    assert.deepEqual(plain(row), expected);
+  }
 });
