@@ -170,19 +170,15 @@ Practice trials also record `practice_correct` (all four answers right) and `pra
 
 ## Launch checklist
 
-Already done: the study bucket is created and filled, the practice answers are confirmed and the consent text is in place. Stanford IRB protocol **79011** requires **US participants only, ages 18 to 50, fluent English**. **Before a run starts, confirm the protocol's current approval period.** Pay is **$1.60 base plus a $0.80 completion bonus ($2.40 total, $12/hour for 12 minutes)**, with the bonus stated in the Prolific study description. In order:
+Already done: the study bucket is created and filled, the practice answers are confirmed and the consent text is in place. Stanford IRB protocol **79011** requires **US participants only, ages 18 to 50, fluent English**. **Before a run starts, confirm the protocol's current approval period.** Pay is **$1.60 base plus a $0.80 completion bonus ($2.40 total, $12/hour for 12 minutes)**, with the bonus stated in the Prolific study description. Paid runs of both studies use dbdeploy; the commands for each step are in its runbook (`docs/deploy-cloud-run.md` and `docs/prolific.md` in the dbdeploy repository). Experiment Factory is not for paid runs of these studies, because a reload there replaces the earlier answers and is not marked in the results. For `video_rating_pilot`, in order:
 
 1. Merge this change to `main`.
-2. On deploy.expfactory.org, run **Update experiments** so deploy picks up `video_rating_pilot`.
-3. Create a battery with `video_rating_pilot`. Leave the battery's consent and instructions fields blank; consent is inside the survey.
-4. Clone the battery and preview it end to end: consent, instructions, practices, all 16 test clips, completion and data upload. **Hard stop:** do not publish until a person has completed all 16 test clips at a normal pace and recorded the session length. The study owner's timed run on 2026-12-11 (about 12 minutes; see [Timing and verification](#timing-and-verification)) meets this hard stop; after any later change, still preview the deployed version end to end before publishing. If a session takes longer than 12 minutes, publishing waits for the study owner to choose between (a) advertising the measured time and raising the base so it stays at or above $8/hour, or (b) reducing the test clips and rebuilding the sets. At $8/hour the base must be at least **$1.74 for 13 minutes** and **$1.87 for 14 minutes** (reward 174 or 187 cents).
-5. Create a study collection with **number of groups 100**, reward **160** (cents), estimated time **12** minutes and total places **100**. Push it to Prolific as a draft.
-6. On Prolific, while the study is a draft, open it to the public with filters **located in the US, ages 18 to 50, fluent English, desktop only**, and put the $0.80 completion bonus in the study description. Include: “Steps are timed; if the study is left idle, it ends and cannot be completed.”
-7. Publish.
-8. Pay the $0.80 completion bonus through Prolific's bulk bonus.
-9. Download results from the battery details page.
-
-A Prolific study made by hand cannot point at the battery: the serve page resolves the Prolific study ID against a study that a collection created. Use the collection.
+2. Create the study on dbdeploy at the merged commit, with **100 lists**, reward **160** (cents), completion bonus **80** (cents), estimated time **12** minutes and, for the first run, **one place**.
+3. Create the Prolific draft, open to the public with filters **located in the US, ages 18 to 50, fluent English, desktop only**, and put the $0.80 completion bonus in the study description. Include: “Steps are timed; if the study is left idle, it ends and cannot be completed.”
+4. Preview the study from dbdeploy end to end: consent, instructions, practices, all 16 test clips, completion and data upload. **Hard stop:** do not publish until a person has completed all 16 test clips at a normal pace and recorded the session length. The study owner's timed run on 2026-12-11 (about 12 minutes; see [Timing and verification](#timing-and-verification)) meets this hard stop; after any later change, still preview the deployed version end to end before publishing. If a session takes longer than 12 minutes, publishing waits for the study owner to choose between (a) advertising the measured time and raising the base so it stays at or above $8/hour, or (b) reducing the test clips and rebuilding the sets. At $8/hour the base must be at least **$1.74 for 13 minutes** and **$1.87 for 14 minutes** (reward 174 or 187 cents).
+5. Publish the one place, export that person's session and look at their answers. Only then open the **100 places**.
+6. Approve the submissions and pay the $0.80 completion bonus with `dbdeploy bonus prepare` and `dbdeploy bonus pay`.
+7. Download the results with `dbdeploy export`.
 
 ## Synthetic media provenance
 

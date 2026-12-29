@@ -184,7 +184,7 @@ async function runVideoRatingTimeoutBrowserTests() {
     const timeline=fresh();videoRatingPilotLimits.play=.1;
     const chosen=[];let practice=0,test=0;
     for(let i=0;i<timeline.length;i++)if(timeline[i].type===jsPsychVideoRating) {
-      if(timeline[i].data.exp_stage==='practice' && practice++<2){chosen.push(timeline[i],timeline[i+1],timeline[i+2]);}
+      if(timeline[i].data.exp_stage==='practice' && practice++<2){chosen.push(timeline[i],timeline[i+1],timeline[i+2],timeline[i+3]);}
       else if(timeline[i].data.exp_stage==='test' && test++<1)chosen.push(timeline[i],timeline[i+1]);
     }
     jsPsych.run(chosen);display=jsPsych.getDisplayElement();await until(()=>q('.inactivity-end'));
