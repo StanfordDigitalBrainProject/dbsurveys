@@ -420,7 +420,7 @@ test('session records three timed-out videos across stages and holds the timelin
 // Real event targets stand in for the page and its video, on a clock the test moves.
 function watching(context) {
   let now = 0;
-  const video = Object.assign(new EventTarget(), {playbackRate: 1, muted: false, volume: 1, duration: 3, readyState: 4,
+  const video = Object.assign(new EventTarget(), {playbackRate: 1, currentTime: 0, muted: false, volume: 1, duration: 3, readyState: 4,
     style: {}, load() {}, pause() {}, play: () => Promise.resolve()});
   Object.assign(context, {performance: {now: () => now}, setInterval: () => 1, clearInterval: () => {},
     document: Object.assign(new EventTarget(), {hidden: false, focused: true, hasFocus() {return this.focused;}})});
@@ -482,15 +482,15 @@ test('a video row records hidden time, speed, sound and the error before a succe
   clip.video.error={code:2};clip.fire('error');clip.click('.retry');clip.video.error=null;
   clip.video.volume=.5;clip.fire('volumechange');
   clip.click('.play');clip.fire('playing');
-  clip.at(100);clip.hide(true);clip.at(350);clip.hide(false);
+  clip.at(100);clip.hide(true);clip.video.currentTime=.25;clip.at(350);clip.hide(false);
   clip.speed(2);clip.video.muted=true;clip.fire('volumechange');clip.blur();
   clip.fire('ended');clip.at(900);clip.hide(true);clip.at(1500);
   clip.video.error={code:3};clip.fire('error');clip.click('.skip');
   const [row]=clip.results;
-  assert.deepEqual({hidden_ms:row.hidden_ms,hidden_count:row.hidden_count,window_unfocused:row.window_unfocused,
+  assert.deepEqual({hidden_ms:row.hidden_ms,hidden_count:row.hidden_count,hidden_clip_seconds:row.hidden_clip_seconds,window_unfocused:row.window_unfocused,
     playback_rates:row.playback_rates,playback_rate_changed:row.playback_rate_changed,muted_at_start:row.muted_at_start,
     volume_at_start:row.volume_at_start,sound_changed:row.sound_changed,retry_count:row.retry_count,earlier_errors:row.earlier_errors},
-  {hidden_ms:250,hidden_count:1,window_unfocused:true,playback_rates:[1,2],playback_rate_changed:true,muted_at_start:false,
+  {hidden_ms:250,hidden_count:1,hidden_clip_seconds:.25,window_unfocused:true,playback_rates:[1,2],playback_rate_changed:true,muted_at_start:false,
     volume_at_start:.5,sound_changed:true,retry_count:1,earlier_errors:['media_error_2']});
   assert.equal(row.media_error,'media_error_3');assert.equal(row.played_through,true);
 });
@@ -499,7 +499,7 @@ test('a video that is never played claims nothing about how it was watched', () 
   const clip=openVideo();
   clip.video.error={code:4};clip.fire('error');clip.click('.skip');
   const [row]=clip.results;
-  for(const field of ['hidden_ms','hidden_count','window_unfocused','playback_rates','playback_rate_changed','muted_at_start','volume_at_start','sound_changed'])
+  for(const field of ['hidden_ms','hidden_count','hidden_clip_seconds','window_unfocused','playback_rates','playback_rate_changed','muted_at_start','volume_at_start','sound_changed'])
     assert.equal(row[field],null,field);
   assert.equal(row.retry_count,0);assert.deepEqual(row.earlier_errors,[]);
 });

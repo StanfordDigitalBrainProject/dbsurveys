@@ -8,6 +8,8 @@ from pathlib import Path
 
 QUESTIONS = ('captions', 'other_text', 'logos', 'scene_text')
 ANNOTATED = QUESTIONS[:3]
+# What counts as an interrupted viewing, in report order.
+INTERRUPTIONS = (('hidden', 'page hidden'), ('speed', 'speed changed'), ('retried', 'retried after an error'))
 
 
 def boolean(value):
@@ -136,6 +138,26 @@ def normalize(record, index):
                 list_index=record.get('list_index'))
 
 
+def viewing(row, sound=False):
+    """One clip row's viewing record. `interruptions` is None when nothing was recorded."""
+    flags = None
+    if row.get('retry_count') is not None:
+        found = dict(hidden=(number(row.get('hidden_count')) or 0) > 0 or (number(row.get('hidden_ms')) or 0) > 0,
+                     speed=boolean(row.get('playback_rate_changed')) is True,
+                     retried=(number(row.get('retry_count')) or 0) > 0)
+        flags = [name for name, _ in INTERRUPTIONS if found[name]]
+    out = dict(hidden_ms=number(row.get('hidden_ms')), hidden_count=number(row.get('hidden_count')),
+               hidden_clip_seconds=number(row.get('hidden_clip_seconds')),
+               window_unfocused=boolean(row.get('window_unfocused')), playback_rates=decode(row.get('playback_rates')),
+               playback_rate_changed=boolean(row.get('playback_rate_changed')),
+               retry_count=number(row.get('retry_count')), earlier_errors=decode(row.get('earlier_errors')),
+               interruptions=flags)
+    if sound:
+        out.update(muted_at_start=boolean(row.get('muted_at_start')), volume_at_start=number(row.get('volume_at_start')),
+                   sound_changed=boolean(row.get('sound_changed')))
+    return out
+
+
 def trial_reason(row):
     if row.get('exp_stage') == 'practice':
         return 'practice'
@@ -246,6 +268,7 @@ def load_export(path, include_partial=False):
             for q in ANNOTATED:
                 rating = number((row.get('distraction') or {}).get(q))
                 answer[q+'_distraction'] = rating if rating in (1,2,3,4,5) and answer[q] is True else None
+            answer.update(viewing(row, sound=True))
             answers.append(answer)
     for participant, record in selected.items():
         person_answers = [r for r in answers if r['participant'] == participant and r['snapshot'] == record['snapshot']]

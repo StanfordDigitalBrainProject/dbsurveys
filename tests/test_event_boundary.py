@@ -402,6 +402,43 @@ class ScoringTest(unittest.TestCase):
         self.assertIn('window-level association', result['report'])
         self.assertLess(result['report'].index('Primary'), result['report'].index('Secondary'))
 
+    def test_interrupted_viewings_are_reported_and_left_out_of_a_labelled_comparison_only(self):
+        seen = dict(hidden_ms=0, hidden_count=0, hidden_clip_seconds=0, window_unfocused=False, playback_rates=[1],
+                    playback_rate_changed=False, retry_count=0, earlier_errors=[])
+        examples = [dict(trial_id='example', played_fully=True), dict(trial_id='example', played_fully=False)]
+
+        def person(name, c1, f1, change1={}, change2={}):
+            return session(name, examples + [row('c1', c1, **{**seen, **change1}), row('f1', f1, **{**seen, **change2})])
+        people = [person('a', 'boundary', 'no_boundary', dict(window_unfocused=True)),
+                  person('b', 'no_boundary', 'boundary', dict(hidden_ms=900, hidden_count=1),
+                         dict(playback_rates=[1, 2], playback_rate_changed=True)),
+                  person('c', 'no_boundary', 'no_boundary', dict(retry_count=1, earlier_errors=['media_error_2']))]
+        trial_key = key(c1='pixel_cut', f1='foil')
+        result = self.run_scoring(people, trial_key)
+        old = [session(n, [row('c1', c), row('f1', f)]) for n, c, f in
+               [('a', 'boundary', 'no_boundary'), ('b', 'no_boundary', 'boundary'), ('c', 'no_boundary', 'no_boundary')]]
+        before = self.run_scoring(old, trial_key)
+        for name in ('contrasts', 'trials', 'sources', 'shifts', 'coverage'):
+            self.assertEqual(result[name], before[name], f'{name}: the record never changes the primary analysis')
+        self.assertAlmostEqual(result['contrasts'][0]['difference_pp'], 0)
+        comparison, = result['comparison']
+        self.assertEqual((comparison['analysis'], comparison['judgements_removed']), ('without_interrupted_viewings', 3))
+        self.assertAlmostEqual(comparison['difference_pp'], 100)
+        self.assertIn('3 of 6 included answers', result['report'])
+        self.assertIn('page hidden 1, speed changed 1, retried after an error 1', result['report'])
+        self.assertIn('lacked focus at some point in 1 viewings', result['report'])
+        self.assertIn('failed or did not play to its end | 3 of 3 recorded |', result['report'])
+        self.assertEqual({p['examples_not_played_fully'] for p in result['participants']}, {1})
+        self.assertEqual(before['comparison'], [])
+        self.assertIn('interruptions are unknown and no comparison is made', before['report'])
+        self.assertTrue(all(r['interruptions'] is None for r in before['rows']), 'old rows are unknown, not uninterrupted')
+
+    def test_answers_without_a_viewing_record_stay_in_the_comparison(self):
+        rows = [row('c1', 'boundary', retry_count=0, hidden_count=0), row('f1', 'no_boundary')]
+        result = self.run_scoring([session('a', rows)], key(c1='pixel_cut', f1='foil'))
+        self.assertAlmostEqual(result['comparison'][0]['difference_pp'], 100)
+        self.assertIn('1 included answers have no viewing record', result['report'])
+
     def test_shared_video_coverage_counts_only_videos_with_both_kinds_judged(self):
         # v1 and v2 each supply both kinds of clip, but v2's only no-proposal clip f2 is never judged,
         # so only v1 enters the shared-video estimate and its coverage counts. v1's own unjudged clips,

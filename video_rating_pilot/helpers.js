@@ -54,16 +54,22 @@ function videoRatingPilotTimer(seconds, render, expire) {
 
 /* Records how a clip was watched, to be saved with its answer. It only listens:
    nothing the participant sees or can do depends on it. Conditions of play stay
-   null for a clip that never started; they add up over retries. */
+   null for a clip that never started; they add up over retries. Browsers pause
+   some hidden clips and play on with others, so the part of the clip that passed
+   while hidden is kept beside the time. */
 function videoRatingPilotViewing(video) {
-  var record={hidden_ms:null,hidden_count:null,window_unfocused:null,playback_rates:null,playback_rate_changed:null,
+  var record={hidden_ms:null,hidden_count:null,hidden_clip_seconds:null,window_unfocused:null,playback_rates:null,playback_rate_changed:null,
     muted_at_start:null,volume_at_start:null,sound_changed:null};
-  var errors=[], playing=false, hiddenSince=null;
+  var errors=[], playing=false, hiddenSince=null, hiddenAt=0;
   function visibility(){
-    if(document.hidden && hiddenSince===null){hiddenSince=performance.now();record.hidden_count++;}
+    if(document.hidden && hiddenSince===null){hiddenSince=performance.now();hiddenAt=video.currentTime;record.hidden_count++;}
     else if(!document.hidden) closeHidden();
   }
-  function closeHidden(){if(hiddenSince!==null)record.hidden_ms+=performance.now()-hiddenSince;hiddenSince=null;}
+  function closeHidden(){
+    if(hiddenSince===null) return;
+    record.hidden_ms+=performance.now()-hiddenSince;hiddenSince=null;
+    record.hidden_clip_seconds+=Math.max(0,video.currentTime-hiddenAt);
+  }
   function blur(){record.window_unfocused=true;}
   function rate(){
     var value=video.playbackRate, rates=record.playback_rates;
@@ -75,7 +81,7 @@ function videoRatingPilotViewing(video) {
     start:function(){
       if(playing) return;
       playing=true;
-      if(record.hidden_ms===null) Object.assign(record,{hidden_ms:0,hidden_count:0,window_unfocused:false,playback_rates:[],playback_rate_changed:false,
+      if(record.hidden_ms===null) Object.assign(record,{hidden_ms:0,hidden_count:0,hidden_clip_seconds:0,window_unfocused:false,playback_rates:[],playback_rate_changed:false,
         muted_at_start:video.muted,volume_at_start:video.volume,sound_changed:false});
       document.addEventListener('visibilitychange',visibility);window.addEventListener('blur',blur);
       video.addEventListener('ratechange',rate);video.addEventListener('volumechange',sound);
@@ -90,6 +96,7 @@ function videoRatingPilotViewing(video) {
     retry:function(error){errors.push(error);},
     data:function(){
       return Object.assign({},record,{hidden_ms:record.hidden_ms===null ? null : Math.round(record.hidden_ms),
+        hidden_clip_seconds:record.hidden_clip_seconds===null ? null : Math.round(record.hidden_clip_seconds*1000)/1000,
         retry_count:errors.length,earlier_errors:errors});
     }
   };

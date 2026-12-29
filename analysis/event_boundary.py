@@ -17,7 +17,8 @@ proposed-transition mean minus the no-proposal mean in percentage points. Its
 95% interval comes from resampling whole participants within each list
 (RESAMPLES draws from RESAMPLE_SEED). Leave-one-video-out shifts and three
 prespecified robustness checks follow. The share of clips with a strict yes
-majority, with Wilson intervals, is kept as a secondary measure.
+majority, with Wilson intervals, is kept as a secondary measure. A descriptive
+comparison repeats the primary difference without interrupted viewings.
 
 Reads a dbdeploy export directory, Experiment Factory result JSON, or a
 directory of session records (the local demo's --save-dir), and the build's
@@ -39,10 +40,11 @@ from collections import defaultdict
 from pathlib import Path
 
 from .__main__ import write_csv
-from .loader import boolean, decode, input_files, number, timestamp
+from .loader import boolean, decode, input_files, number, timestamp, viewing
 from .scoring import wilson
+from .viewing import recorded, uninterrupted, viewing_summary
 
-METHOD_VERSION = 'event-boundary-analysis-v4'
+METHOD_VERSION = 'event-boundary-analysis-v5'
 REPOSITORY = Path(__file__).resolve().parents[1]
 RESPONSES = ('boundary', 'no_boundary')
 # Trial sources in report order: proposed transitions, then clips with no proposal.
@@ -184,6 +186,7 @@ def judgements(chosen, key, build_id, include_partial):
                           rt_ms=number(row.get('rt')), included=not exclusion, exclusion_reason=exclusion,
                           trial_exclusion_reason=invalid)
             record.update({k: trial.get(k) for k in TRIAL_FIELDS})
+            record.update(viewing(row))
             rows.append(record)
     return rows
 
@@ -387,6 +390,18 @@ def contrast_rows(design, trials, people, resamples=RESAMPLES):
     return out
 
 
+def without_interrupted(design, key, rows, resamples=RESAMPLES):
+    """The primary contrast once more without judgements after an interrupted viewing; descriptive only.
+    Empty when no included judgement records how its clip was watched."""
+    if not recorded(rows):
+        return []
+    kept = uninterrupted(rows)
+    row = contrast_rows(design, trial_rows(key, kept), votes_by_participant(kept), resamples)[0]
+    return [dict(row, analysis='without_interrupted_viewings',
+                 description='Descriptive comparison: the primary analysis without interrupted viewings',
+                 judgements_removed=sum(r['included'] for r in rows) - len(kept))]
+
+
 def leave_one_video_out(design, trials):
     """The primary difference recomputed without each source video in turn, and its shift."""
     fractions = {t['trial_id']: t['boundary_proportion'] for t in trials if t['judgements']}
@@ -431,6 +446,8 @@ def participant_rows(chosen, groups, include_partial):
         clips = [r for r in session['trials'] if r.get('trial_id') == 'boundary_judgement']
         practice = [r for r in clips if r.get('trial_role') == 'practice']
         attention = [r for r in clips if r.get('trial_role') == 'attention_check']
+        # Exports from before the examples recorded this leave it unknown.
+        examples = [boolean(r.get('played_fully')) for r in session['trials'] if r.get('trial_id') == 'example']
 
         def matching(items):
             """Answers that match the intended answer; descriptive, never a grade."""
@@ -444,6 +461,7 @@ def participant_rows(chosen, groups, include_partial):
             practice_total=len(practice), practice_matching=matching(practice),
             practice_agreement=matching(practice) / len(practice) if practice else None,
             attention_total=len(attention), attention_matching=matching(attention),
+            examples_not_played_fully=None if None in examples or not examples else examples.count(False),
             timed_out_clips=sum(boolean(r.get('timed_out')) is True for r in clips),
             completion_seconds=(end - start) if session['finished'] and start is not None and end is not None and end >= start
             else (elapsed if session['finished'] and elapsed else None),
@@ -471,7 +489,7 @@ def pp(value, digits=1):
     return 'NA' if value is None else f'{value:+.{digits}f}'
 
 
-def report(contrasts, shifts, coverage, sources, trials, people, rows, include_partial, bonuses, amount):
+def report(contrasts, comparison, shifts, coverage, sources, trials, people, rows, include_partial, bonuses, amount):
     included = [p for p in people if not p['exclusion_reason']]
     reasons = defaultdict(int)
     for row in rows:
@@ -509,6 +527,13 @@ def report(contrasts, shifts, coverage, sources, trials, people, rows, include_p
     lines += ['', 'The three rows after the primary one are the prespecified robustness checks. '
               'Clips nobody judged validly stay missing, never zero'
               + (f'; {len(unjudged)} clip(s) have no valid judgement.' if unjudged else '; every clip was judged.'), '']
+    lines += ['## Interrupted viewings (descriptive comparison)', '', *viewing_summary(rows), '']
+    for c in comparison:
+        lines += [f'Without the {c["judgements_removed"]} judgements after an interrupted viewing, the difference is '
+                  f'{pp(c["difference_pp"])} pp (95% interval {pp(c["ci_low_pp"])} to {pp(c["ci_high_pp"])}; proposed transition '
+                  f'{pct(c["proposal_mean"])}, no proposal {pct(c["no_proposal_mean"])}), against '
+                  f'{pp(primary["difference_pp"])} pp in the primary analysis. The primary analysis keeps every valid '
+                  'judgement; this comparison replaces nothing.', '']
     defined = [s for s in shifts if s['shift_pp'] is not None]
     lines += ['## Leave one video out', '']
     if defined:
@@ -533,6 +558,7 @@ def report(contrasts, shifts, coverage, sources, trials, people, rows, include_p
     practice = [p['practice_agreement'] for p in included if p['practice_agreement'] is not None]
     lines += [f'| Mean practice answers matching ours | {fmt(statistics.fmean(practice) if practice else None)} |',
               f'| All control items matching the intended answer | {sum(bool(p["attention_total"]) and p["attention_matching"] == p["attention_total"] for p in included)} of {len(included)} |',
+              f'| Participants with an example clip that failed or did not play to its end | {sum((p["examples_not_played_fully"] or 0) > 0 for p in included)} of {sum(p["examples_not_played_fully"] is not None for p in included)} recorded |',
               f'| Participants with a timed-out clip | {sum(p["timed_out_clips"] > 0 for p in included)} |',
               f'| Median completion (s) | {fmt(statistics.median([p["completion_seconds"] for p in included if p["completion_seconds"]]) if any(p["completion_seconds"] for p in included) else None, 0)} |',
               '', 'Practice answers and the four control items (called attention checks in the data) are descriptive. '
@@ -573,6 +599,7 @@ def run(export, key, out, bonus_usd=None, include_partial=False, resamples=RESAM
     sources = source_rows(trials)
     design = Design(trial_key)
     contrasts = contrast_rows(design, trials, votes_by_participant(rows), resamples)
+    comparison = without_interrupted(design, trial_key, rows, resamples)
     shifts = leave_one_video_out(design, trials)
     coverage = coverage_rows(rows)
     people = participant_rows(chosen, groups, include_partial)
@@ -580,13 +607,14 @@ def run(export, key, out, bonus_usd=None, include_partial=False, resamples=RESAM
     write_csv(out / 'judgements.csv', rows, ('participant',))
     write_csv(out / 'trials.csv', trials, ('trial_id',))
     write_csv(out / 'contrast.csv', contrasts)
+    write_csv(out / 'uninterrupted.csv', comparison, ('analysis',))
     write_csv(out / 'leave_one_video_out.csv', shifts, ('footage',))
     write_csv(out / 'coverage.csv', coverage, ('list_id',))
     write_csv(out / 'sources.csv', sources)
     write_csv(out / 'participants.csv', people, ('participant',))
     if bonuses is not None:
         (out / 'bonus.csv').write_text(''.join(line + '\n' for line in bonuses))
-    (out / 'report.md').write_text(report(contrasts, shifts, coverage, sources, trials, people, rows,
+    (out / 'report.md').write_text(report(contrasts, comparison, shifts, coverage, sources, trials, people, rows,
                                           include_partial, bonuses, bonus_usd))
     hashes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in input_files(export)}
     hashes['key'] = hashlib.sha256(Path(key).read_bytes()).hexdigest()
@@ -595,7 +623,7 @@ def run(export, key, out, bonus_usd=None, include_partial=False, resamples=RESAM
         build_id=build_id, bonus_usd=None if pseudonymous else bonus_usd, resamples=resamples,
         resample_seed=RESAMPLE_SEED,
         input_sha256=hashes), indent=1))
-    return dict(rows=rows, trials=trials, sources=sources, contrasts=contrasts, shifts=shifts, coverage=coverage,
+    return dict(rows=rows, trials=trials, sources=sources, contrasts=contrasts, comparison=comparison, shifts=shifts, coverage=coverage,
                 participants=people, bonus=bonuses)
 
 

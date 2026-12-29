@@ -325,7 +325,7 @@ test('a reader who agrees just before ten minutes starts the study and is not ti
 // Real event targets stand in for the page and its video, on a clock the test moves.
 function watching(context) {
   let now = 0;
-  const video = Object.assign(new EventTarget(), {playbackRate: 1, muted: false, volume: 1, duration: 3, readyState: 4,
+  const video = Object.assign(new EventTarget(), {playbackRate: 1, currentTime: 0, muted: false, volume: 1, duration: 3, readyState: 4,
     style: {}, load() {}, pause() {}, play: () => Promise.resolve()});
   Object.assign(context, {performance: {now: () => now}, setInterval: () => 1, clearInterval: () => {},
     document: Object.assign(new EventTarget(), {hidden: false, focused: true, hasFocus() {return this.focused;}})});
@@ -342,17 +342,17 @@ test('the viewing record counts hidden time, lost focus and speed only while the
   const {context} = runtime(), page = watching(context);
   const viewing = context.eventBoundaryViewing(page.video);
   page.hide(true); page.at(500); page.hide(false); page.blur(); page.speed(2); page.speed(1);
-  assert.deepEqual(plain(viewing.data()), {hidden_ms: null, hidden_count: null, window_unfocused: null,
+  assert.deepEqual(plain(viewing.data()), {hidden_ms: null, hidden_count: null, hidden_clip_seconds: null, window_unfocused: null,
     playback_rates: null, playback_rate_changed: null, retry_count: 0, earlier_errors: []}, 'nothing is claimed before play');
   page.at(1000); viewing.start();
-  const quiet = {hidden_ms: 0, hidden_count: 0, window_unfocused: false, playback_rates: [1], playback_rate_changed: false,
+  const quiet = {hidden_ms: 0, hidden_count: 0, hidden_clip_seconds: 0, window_unfocused: false, playback_rates: [1], playback_rate_changed: false,
     retry_count: 0, earlier_errors: []};
   assert.deepEqual(plain(viewing.data()), quiet);
-  page.at(1200); page.hide(true); page.at(1900.4); page.hide(false);
+  page.at(1200); page.video.currentTime = 0.2; page.hide(true); page.at(1900.4); page.hide(false); // paused by the browser
   page.speed(1.5); page.speed(1); page.blur();
-  page.at(2500); page.hide(true); viewing.start(); page.at(2800); viewing.stop();
+  page.at(2500); page.video.currentTime = 1; page.hide(true); viewing.start(); page.at(2800); page.video.currentTime = 1.3; viewing.stop();
   page.at(9000); page.hide(false); page.speed(3);
-  assert.deepEqual(plain(viewing.data()), {...quiet, hidden_ms: 1000, hidden_count: 2, window_unfocused: true,
+  assert.deepEqual(plain(viewing.data()), {...quiet, hidden_ms: 1000, hidden_count: 2, hidden_clip_seconds: 0.3, window_unfocused: true,
     playback_rates: [1, 1.5, 1], playback_rate_changed: true}, 'after the clip nothing more is counted');
 });
 
@@ -360,8 +360,8 @@ test('a clip that starts in a hidden, unfocused or sped-up page says so', () => 
   const {context} = runtime(), page = watching(context);
   Object.assign(context.document, {hidden: true, focused: false}); page.video.playbackRate = 2;
   const viewing = context.eventBoundaryViewing(page.video);
-  viewing.start(); page.at(3000); viewing.stop();
-  assert.deepEqual(plain(viewing.data()), {hidden_ms: 3000, hidden_count: 1, window_unfocused: true,
+  viewing.start(); page.at(3000); page.video.currentTime = 3; viewing.stop();
+  assert.deepEqual(plain(viewing.data()), {hidden_ms: 3000, hidden_count: 1, hidden_clip_seconds: 3, window_unfocused: true,
     playback_rates: [2], playback_rate_changed: true, retry_count: 0, earlier_errors: []});
 });
 
@@ -379,11 +379,11 @@ test('a retried clip keeps its earlier errors beside a clean media_error, with e
   const clip = openClip();
   clip.video.error = {code: 2}; clip.fire('error'); clip.click('.retry');
   clip.video.error = null; clip.fire('canplay'); clip.fire('playing');
-  clip.at(100); clip.hide(true); clip.at(400); clip.hide(false);
+  clip.at(100); clip.hide(true); clip.video.currentTime = 0.25; clip.at(400); clip.hide(false);
   clip.fire('ended'); clip.at(900); clip.hide(true); clip.key();
   assert.deepEqual(clip.results, [{response: 'boundary', response_method: 'key', rt: 500, timed_out: false, timeout_step: null,
     played_fully: true, media_error: null, playback_start_delay_ms: 0, stall_ms: 0, clip_seconds: 3, trial_duration_ms: 900,
-    hidden_ms: 300, hidden_count: 1, window_unfocused: false, playback_rates: [1], playback_rate_changed: false,
+    hidden_ms: 300, hidden_count: 1, hidden_clip_seconds: 0.25, window_unfocused: false, playback_rates: [1], playback_rate_changed: false,
     retry_count: 1, earlier_errors: ['media_error_2']}]);
 });
 
