@@ -179,7 +179,7 @@ function videoRatingPilotTimeline(pool, bundle, params) {
     stimulus:'<section class="video-rating-pilot"><h2>Practice complete</h2><p>The next '+selected.length+' videos use the same steps, without feedback. Please watch each one through.</p></section>'},videoRatingPilotLimits.screen,'test_intro'));
   selected.forEach(function(clip,index){
     timeline.push(trial(clip,'test',index));timeline.push(idleGate());
-    timeline.push(save());
+    if(index<selected.length-1) timeline.push(save());
   });
   // Only clips that carry an attribution (the CC BY fixture) need a credits page.
   var credits=selected.concat(practice).filter(function(c){return c.attribution;});
@@ -189,8 +189,8 @@ function videoRatingPilotTimeline(pool, bundle, params) {
       return '<li><strong>'+esc(c.clip_id)+'</strong>: '+esc(c.attribution)+'</li>';
     }).join('')+'</ul></div></section>'},videoRatingPilotLimits.screen,'credits'));
   }
-  // The study ends by itself after the last clip and its save: the host then says
-  // it is complete, saves and returns the person.
+  // The study ends by itself after the last clip: the host then says it is
+  // complete, makes the final save and returns the person.
   timeline.push({type:jsPsychCallFunction,data:{trial_id:'end'},func:function(){}});
   return timeline;
 }

@@ -229,7 +229,7 @@ class ViewingTests(AnalysisCase):
         run(self.root/'results.jsonl', path, self.root/name)
         return {p.name: p.read_text() for p in (self.root/name).iterdir()}
 
-    def test_interrupted_answers_leave_only_the_labelled_comparison(self):
+    def test_interrupted_answers_are_counted_and_still_scored(self):
         no = dict(captions=False, other_text=False, logos=False, scene_text=False)
         changes = [dict(muted_at_start=True, smallest_window_height=500, pixel_ratio_changed=True), dict(presence=no, distraction={}, boxes=[], hidden_ms=5, hidden_count=1),
                    dict(presence=no, distraction={}, boxes=[], retry_count=1, earlier_errors=['media_error_2'])]
@@ -237,16 +237,13 @@ class ViewingTests(AnalysisCase):
         old = self.score([trial(**{k: v for k, v in c.items() if k not in self.seen}) for c in changes], 'old')
         for name in ('scores.csv', 'agreement.csv', 'coverage.csv', 'ratings.csv', 'boxes.csv', 'box_summary.csv'):
             self.assertEqual(new[name], old[name], name)
-        rows = {r['label']: r for r in csv.DictReader(new['scores_uninterrupted.csv'].splitlines())}
-        self.assertEqual(rows['caption_present']['confirmation_count'], '1', 'the one uninterrupted answer says Yes')
         self.assertIn('caption_present,False,1,1,0,0,0,1,0,0,', new['scores.csv'], 'all three answers say No')
         self.assertIn('2 of 3 included answers', new['report.md'])
         self.assertIn('muted or at zero volume at the start of 1 viewings', new['report.md'])
         self.assertIn('smaller than at the start of the clip in 1 of 3 viewings, and the display scale (zoom) changed in 1', new['report.md'])
         audit = [r for r in csv.DictReader(new['answers.csv'].splitlines()) if r['smallest_window_height'] == '500.0']
         self.assertEqual([(r['pixel_ratio_changed'], r['interruptions']) for r in audit], [('True', '[]')])
-        self.assertEqual(old['scores_uninterrupted.csv'].strip(), 'label')
-        self.assertIn('interruptions are unknown and no comparison is made', old['report.md'])
+        self.assertIn('interruptions are unknown', old['report.md'])
 
 
 class EdgeCaseTests(AnalysisCase):

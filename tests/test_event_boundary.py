@@ -402,7 +402,7 @@ class ScoringTest(unittest.TestCase):
         self.assertIn('window-level association', result['report'])
         self.assertLess(result['report'].index('Primary'), result['report'].index('Secondary'))
 
-    def test_interrupted_viewings_are_reported_and_left_out_of_a_labelled_comparison_only(self):
+    def test_interrupted_viewings_are_counted_and_still_scored(self):
         seen = dict(hidden_ms=0, hidden_count=0, hidden_clip_seconds=0, window_unfocused=False, playback_rates=[1],
                     playback_rate_changed=False, retry_count=0, earlier_errors=[], window_width_at_start=1280,
                     window_height_at_start=800, smallest_window_width=1280, smallest_window_height=800,
@@ -423,23 +423,18 @@ class ScoringTest(unittest.TestCase):
         for name in ('contrasts', 'trials', 'sources', 'shifts', 'coverage'):
             self.assertEqual(result[name], before[name], f'{name}: the record never changes the primary analysis')
         self.assertAlmostEqual(result['contrasts'][0]['difference_pp'], 0)
-        comparison, = result['comparison']
-        self.assertEqual((comparison['analysis'], comparison['judgements_removed']), ('without_interrupted_viewings', 3))
-        self.assertAlmostEqual(comparison['difference_pp'], 100)
         self.assertIn('3 of 6 included answers', result['report'])
         self.assertIn('page hidden 1, speed changed 1, retried after an error 1', result['report'])
         self.assertIn('lacked focus at some point in 1 viewings', result['report'])
         self.assertIn('smaller than at the start of the clip in 1 of 6 viewings, and the display scale (zoom) changed in 0', result['report'])
         self.assertIn('failed or did not play to its end | 3 of 3 recorded |', result['report'])
         self.assertEqual({p['examples_not_played_fully'] for p in result['participants']}, {1})
-        self.assertEqual(before['comparison'], [])
-        self.assertIn('interruptions are unknown and no comparison is made', before['report'])
+        self.assertIn('interruptions are unknown', before['report'])
         self.assertTrue(all(r['interruptions'] is None for r in before['rows']), 'old rows are unknown, not uninterrupted')
 
-    def test_answers_without_a_viewing_record_stay_in_the_comparison(self):
+    def test_answers_without_a_viewing_record_are_counted_as_unknown(self):
         rows = [row('c1', 'boundary', retry_count=0, hidden_count=0), row('f1', 'no_boundary')]
         result = self.run_scoring([session('a', rows)], key(c1='pixel_cut', f1='foil'))
-        self.assertAlmostEqual(result['comparison'][0]['difference_pp'], 100)
         self.assertIn('1 included answers have no viewing record', result['report'])
         self.assertNotIn('smaller than at the start', result['report'], 'a record without window sizes claims nothing about them')
 
@@ -527,6 +522,16 @@ class ScoringTest(unittest.TestCase):
         self.assertEqual(result['participants'][0]['completion_seconds'], 300)
         with self.assertRaises(ValueError):
             self.run_scoring([dict(finished=True, trialdata=[row('c1', 'boundary')])], key(c1='pixel_cut'))
+
+    def test_reloaded_sessions_are_counted_and_never_excluded(self):
+        people = [session(name, [row('c1', 'boundary')], **loads) for name, loads in
+                  [('once', dict(page_loads=1)), ('reloaded', dict(page_loads=3)), ('unknown', {})]]
+        people.append(session('gone', [], finished=False, trialdata=[row('c1', 'boundary')], page_loads=2))
+        result = self.run_scoring(people, key(c1='pixel_cut'))
+        self.assertEqual(sorted((str(p['page_loads']), p['exclusion_reason']) for p in result['participants']),
+                         [('1', ''), ('2', 'unfinished_session'), ('3', ''), ('None', '')])
+        self.assertIn('more than one page load (a reload starts the study over) | 1 of 2 recorded |', result['report'])
+        self.assertEqual(result['trials'][0]['judgements'], 3)
 
     def test_completion_bonus_goes_to_finished_sessions_at_the_operator_amount(self):
         def person(name, correct, **changes):

@@ -183,11 +183,11 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
     if(index===half && index>0) timeline.push(screen({type:jsPsychHtmlButtonResponse,choices:['Continue'],data:{trial_id:'break'},
       stimulus:'<section class="event-boundary"><h2>Halfway there</h2><p>Take a short break if you like, then continue. '+(list.length-half)+' clips remain.</p></section>'},eventBoundaryLimits.screen,'break'));
     timeline.push(clipTrial(clip,'main',index,list.length));timeline.push(idleGate());
-    timeline.push(save());
+    if(index<list.length-1) timeline.push(save());
   });
   function count(values,value){return values.filter(function(v){return v===value;}).length;}
-  // The study ends by itself after the last clip and its save: the host then says
-  // it is complete, saves and returns the person.
+  // The study ends by itself after the last clip: the host then says it is
+  // complete, makes the final save and returns the person.
   timeline.push({type:jsPsychCallFunction,data:{trial_id:'end'},func:function(){},
     on_finish:function(data){
       Object.assign(data,{practice_total:scores.practice.length,practice_matching_count:count(scores.practice,true),

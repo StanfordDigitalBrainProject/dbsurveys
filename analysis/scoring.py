@@ -6,7 +6,6 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from .loader import ANNOTATED, boolean, number
-from .viewing import recorded, uninterrupted
 
 
 @dataclass(frozen=True)
@@ -211,9 +210,7 @@ def analyze(answers, key):
     agreement = agreement_rows(answers,key)
     boxes = box_rows(included)
     counts = Counter(a['clip_id'] for a in included)
-    # Descriptive only: the same scores without answers after an interrupted viewing.
-    comparison = score_rows(agreement_rows(uninterrupted(answers),key)) if recorded(answers) else []
-    return dict(scores=score_rows(agreement), scores_uninterrupted=comparison, agreement=agreement, ratings=rating_rows(included),
+    return dict(scores=score_rows(agreement), agreement=agreement, ratings=rating_rows(included),
         boxes=boxes, box_summary=box_summary_rows(boxes),
         unscored_labels=[dict(label=m.label, reason=m.reason) for m in MAPPINGS if m.mode=='unscored'],
         unmatched_clips=[dict(clip_id=clip, answer_n=counts[clip]) for clip in sorted(set(counts)-set(key))],

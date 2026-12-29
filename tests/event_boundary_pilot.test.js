@@ -125,7 +125,7 @@ test('instructions define an event boundary, describe camera views neutrally, an
   assert.ok(order.lastIndexOf('example') < order.indexOf('how_to_answer'));
 });
 
-test('practice has feedback after each clip; the main list follows with a halfway break and a save after each clip', () => {
+test('practice has feedback after each clip; the main list follows with a halfway break and a save after each clip but the last', () => {
   const {nodes, flat, added} = timeline({efVars: {group_index: 0}});
   const clips = flat.filter(n => n.data && n.data.trial_id === 'boundary_judgement');
   const practice = clips.filter(n => n.data.trial_role === 'practice');
@@ -141,11 +141,12 @@ test('practice has feedback after each clip; the main list follows with a halfwa
   const firstMain = flat.indexOf(main[0]);
   assert.equal(flat.slice(firstMain, breakIndex).filter(n => main.includes(n)).length, Math.floor(main.length / 2));
   const saves = nodes.filter(n => n.data && n.data.trial_id === 'save');
-  assert.equal(saves.length, 1 + practice.length + main.length, 'a save after consent and after every clip');
+  assert.equal(saves.length, practice.length + main.length, 'a save after consent and after every clip but the last');
   assert.equal(nodes[1], saves[0], 'the first save directly follows consent');
   for (const clip of clips) {
     const at = nodes.indexOf(clip);
     assert.ok(nodes[at + 1].conditional_function, 'a third timed-out clip ends the session before the save');
+    if (clip === clips[clips.length - 1]) continue;
     assert.ok(saves.includes(nodes[at + 2]), 'practice clips are saved before their feedback');
   }
   const trial = main.find(n => n.data.trial_role === 'main');
@@ -156,7 +157,8 @@ test('practice has feedback after each clip; the main list follows with a halfwa
   assert.ok(checks.every(n => n.data.expected_response && !('source' in n.data)), 'attention checks are recorded apart');
   assert.equal(flat[flat.length - 1].data.trial_id, 'end');
   assert.equal(flat[flat.length - 1].type, 'call', 'the study ends by itself, with no last button');
-  assert.equal(nodes[nodes.length - 2], saves[saves.length - 1], 'nothing stands between the last save and the end');
+  assert.deepEqual(nodes.slice(nodes.indexOf(main[main.length - 1]) + 2), [nodes[nodes.length - 1]],
+    'only the end follows the last clip, so no progress save can overtake the final one');
   assert.equal(added.study_id, manifest.study_id);
 });
 

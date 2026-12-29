@@ -436,7 +436,7 @@ function watching(context) {
 }
 const plain = value => JSON.parse(JSON.stringify(value));
 
-test('data are saved after consent and after every clip, and the study ends by itself after the last save', () => {
+test('data are saved after consent and after every clip but the last, whose answers the final save holds', () => {
   const {context}=runtime();let synced=0;context.window.dataSync=()=>synced++;
   const nodes=Array.from(context.videoRatingPilotTimeline(study,studyLists,new URLSearchParams()));
   const clips=nodes.filter(n=>n.type==='video'), calls=nodes.filter(n=>n.type==='call');
@@ -445,13 +445,14 @@ test('data are saved after consent and after every clip, and the study ends by i
   for(const clip of clips) {
     const at=nodes.indexOf(clip);
     assert.ok(nodes[at+1].conditional_function,'a third timed-out video ends the session before the save');
+    if(clip===clips.at(-1)) continue;
     assert.ok(calls.includes(nodes[at+2]),'practice clips are saved before their feedback');
   }
   for(const call of calls) call.func();
-  assert.equal(synced,22,'consent, 5 practice clips and 16 test clips; the host adds the final save');
+  assert.equal(synced,21,'consent, 5 practice clips and 15 test clips; the host adds the final save');
   const end=nodes.at(-1);
   assert.equal(end.data.trial_id,'end');assert.equal(end.type,'call','no button to press');
-  assert.equal(nodes.at(-2),calls.at(-2),'nothing stands between the last save and the end');
+  assert.deepEqual(nodes.slice(nodes.indexOf(clips.at(-1))+2),[end],'only the end follows the last clip, so no progress save can overtake the final one');
   assert.equal(context.videoRatingPilotLimits.finish,undefined);
 });
 

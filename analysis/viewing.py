@@ -13,25 +13,17 @@ COLUMNS = ('hidden_ms', 'hidden_count', 'hidden_clip_seconds', 'window_unfocused
 SOUND_COLUMNS = ('muted_at_start', 'volume_at_start', 'sound_changed')
 
 
-def uninterrupted(rows):
-    """The included answers without those known to come from an interrupted viewing."""
-    return [r for r in rows if r['included'] and not r['interruptions']]
-
-
-def recorded(rows):
-    return [r for r in rows if r['included'] and r['interruptions'] is not None]
-
-
 def viewing_summary(rows):
     """Report sentences about the included answers' viewings."""
-    included, known = [r for r in rows if r['included']], recorded(rows)
+    included = [r for r in rows if r['included']]
+    known = [r for r in included if r['interruptions'] is not None]
     if not known:
         return ['No included answer records how its clip was watched (the export is older than that record), '
-                'so interruptions are unknown and no comparison is made.']
+                'so interruptions are unknown.']
     counts = ', '.join(f'{label} {sum(name in r["interruptions"] for r in known)}' for name, label in INTERRUPTIONS)
     lines = [f'{sum(bool(r["interruptions"]) for r in known)} of {len(known)} included answers with a viewing record '
              f'followed an interrupted viewing ({counts}; one viewing can count under several).'
-             + (f' {len(included) - len(known)} included answers have no viewing record and stay in the comparison.'
+             + (f' {len(included) - len(known)} included answers have no viewing record.'
                 if len(known) < len(included) else ''),
              f'The browser window lacked focus at some point in {sum(r["window_unfocused"] is True for r in known)} '
              'viewings; that alone is not counted as an interruption.']
