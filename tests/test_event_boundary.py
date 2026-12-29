@@ -404,12 +404,14 @@ class ScoringTest(unittest.TestCase):
 
     def test_interrupted_viewings_are_reported_and_left_out_of_a_labelled_comparison_only(self):
         seen = dict(hidden_ms=0, hidden_count=0, hidden_clip_seconds=0, window_unfocused=False, playback_rates=[1],
-                    playback_rate_changed=False, retry_count=0, earlier_errors=[])
+                    playback_rate_changed=False, retry_count=0, earlier_errors=[], window_width_at_start=1280,
+                    window_height_at_start=800, smallest_window_width=1280, smallest_window_height=800,
+                    pixel_ratio_at_start=2, pixel_ratio_changed=False)
         examples = [dict(trial_id='example', played_fully=True), dict(trial_id='example', played_fully=False)]
 
         def person(name, c1, f1, change1={}, change2={}):
             return session(name, examples + [row('c1', c1, **{**seen, **change1}), row('f1', f1, **{**seen, **change2})])
-        people = [person('a', 'boundary', 'no_boundary', dict(window_unfocused=True)),
+        people = [person('a', 'boundary', 'no_boundary', dict(window_unfocused=True, smallest_window_width=900)),
                   person('b', 'no_boundary', 'boundary', dict(hidden_ms=900, hidden_count=1),
                          dict(playback_rates=[1, 2], playback_rate_changed=True)),
                   person('c', 'no_boundary', 'no_boundary', dict(retry_count=1, earlier_errors=['media_error_2']))]
@@ -427,6 +429,7 @@ class ScoringTest(unittest.TestCase):
         self.assertIn('3 of 6 included answers', result['report'])
         self.assertIn('page hidden 1, speed changed 1, retried after an error 1', result['report'])
         self.assertIn('lacked focus at some point in 1 viewings', result['report'])
+        self.assertIn('smaller than at the start of the clip in 1 of 6 viewings, and the display scale (zoom) changed in 0', result['report'])
         self.assertIn('failed or did not play to its end | 3 of 3 recorded |', result['report'])
         self.assertEqual({p['examples_not_played_fully'] for p in result['participants']}, {1})
         self.assertEqual(before['comparison'], [])
@@ -438,6 +441,7 @@ class ScoringTest(unittest.TestCase):
         result = self.run_scoring([session('a', rows)], key(c1='pixel_cut', f1='foil'))
         self.assertAlmostEqual(result['comparison'][0]['difference_pp'], 100)
         self.assertIn('1 included answers have no viewing record', result['report'])
+        self.assertNotIn('smaller than at the start', result['report'], 'a record without window sizes claims nothing about them')
 
     def test_shared_video_coverage_counts_only_videos_with_both_kinds_judged(self):
         # v1 and v2 each supply both kinds of clip, but v2's only no-proposal clip f2 is never judged,

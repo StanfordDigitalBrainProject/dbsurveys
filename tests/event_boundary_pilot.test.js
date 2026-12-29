@@ -331,22 +331,28 @@ function watching(context) {
     document: Object.assign(new EventTarget(), {hidden: false, focused: true, hasFocus() {return this.focused;}})});
   const listeners = new EventTarget();
   for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent']) context.window[name] = listeners[name].bind(listeners);
+  Object.assign(context.window, {innerWidth: 1280, innerHeight: 800, devicePixelRatio: 2});
   return {video, at: ms => {now = ms;}, fire: name => video.dispatchEvent(new Event(name)),
     hide(hidden) {context.document.hidden = hidden; context.document.dispatchEvent(new Event('visibilitychange'));},
     blur: () => listeners.dispatchEvent(new Event('blur')),
+    resize(innerWidth, innerHeight, devicePixelRatio = 2) {
+      Object.assign(context.window, {innerWidth, innerHeight, devicePixelRatio}); listeners.dispatchEvent(new Event('resize'));},
     speed(rate) {video.playbackRate = rate; video.dispatchEvent(new Event('ratechange'));}};
 }
 const plain = value => JSON.parse(JSON.stringify(value));
+const steady = {window_width_at_start: 1280, window_height_at_start: 800, smallest_window_width: 1280, smallest_window_height: 800,
+  pixel_ratio_at_start: 2, pixel_ratio_changed: false};
+const unknownSize = Object.fromEntries(Object.keys(steady).map(field => [field, null]));
 
 test('the viewing record counts hidden time, lost focus and speed only while the clip plays', () => {
   const {context} = runtime(), page = watching(context);
   const viewing = context.eventBoundaryViewing(page.video);
   page.hide(true); page.at(500); page.hide(false); page.blur(); page.speed(2); page.speed(1);
   assert.deepEqual(plain(viewing.data()), {hidden_ms: null, hidden_count: null, hidden_clip_seconds: null, window_unfocused: null,
-    playback_rates: null, playback_rate_changed: null, retry_count: 0, earlier_errors: []}, 'nothing is claimed before play');
+    playback_rates: null, playback_rate_changed: null, ...unknownSize, retry_count: 0, earlier_errors: []}, 'nothing is claimed before play');
   page.at(1000); viewing.start();
   const quiet = {hidden_ms: 0, hidden_count: 0, hidden_clip_seconds: 0, window_unfocused: false, playback_rates: [1], playback_rate_changed: false,
-    retry_count: 0, earlier_errors: []};
+    ...steady, retry_count: 0, earlier_errors: []};
   assert.deepEqual(plain(viewing.data()), quiet);
   page.at(1200); page.video.currentTime = 0.2; page.hide(true); page.at(1900.4); page.hide(false); // paused by the browser
   page.speed(1.5); page.speed(1); page.blur();
@@ -362,7 +368,20 @@ test('a clip that starts in a hidden, unfocused or sped-up page says so', () => 
   const viewing = context.eventBoundaryViewing(page.video);
   viewing.start(); page.at(3000); page.video.currentTime = 3; viewing.stop();
   assert.deepEqual(plain(viewing.data()), {hidden_ms: 3000, hidden_count: 1, hidden_clip_seconds: 3, window_unfocused: true,
-    playback_rates: [2], playback_rate_changed: true, retry_count: 0, earlier_errors: []});
+    playback_rates: [2], playback_rate_changed: true, ...steady, retry_count: 0, earlier_errors: []});
+});
+
+test('the window size is followed from the start of the clip until its row is finished', () => {
+  const {context} = runtime(), page = watching(context), viewing = context.eventBoundaryViewing(page.video);
+  const size = () => Object.fromEntries(Object.keys(steady).map(field => [field, plain(viewing.data())[field]]));
+  page.resize(700, 500); assert.deepEqual(size(), unknownSize, 'nothing is claimed before play');
+  page.resize(1280, 800); viewing.start(); assert.deepEqual(size(), steady);
+  page.resize(900, 850); page.resize(1400, 600); viewing.stop();
+  assert.deepEqual(size(), {...steady, smallest_window_width: 900, smallest_window_height: 600}, 'each side has its own minimum');
+  page.resize(640, 400, 4); page.resize(1280, 800); viewing.start(); viewing.end();
+  const last = {...steady, smallest_window_width: 640, smallest_window_height: 400, pixel_ratio_changed: true};
+  assert.deepEqual(size(), last, 'answering and retries count, and a zoom that was undone stays recorded');
+  page.resize(300, 300, 1); assert.deepEqual(size(), last, 'the next screen does not');
 });
 
 function openClip() {
@@ -380,11 +399,11 @@ test('a retried clip keeps its earlier errors beside a clean media_error, with e
   clip.video.error = {code: 2}; clip.fire('error'); clip.click('.retry');
   clip.video.error = null; clip.fire('canplay'); clip.fire('playing');
   clip.at(100); clip.hide(true); clip.video.currentTime = 0.25; clip.at(400); clip.hide(false);
-  clip.fire('ended'); clip.at(900); clip.hide(true); clip.key();
+  clip.fire('ended'); clip.resize(1000, 520, 2.5); clip.at(900); clip.hide(true); clip.key();
   assert.deepEqual(clip.results, [{response: 'boundary', response_method: 'key', rt: 500, timed_out: false, timeout_step: null,
     played_fully: true, media_error: null, playback_start_delay_ms: 0, stall_ms: 0, clip_seconds: 3, trial_duration_ms: 900,
     hidden_ms: 300, hidden_count: 1, hidden_clip_seconds: 0.25, window_unfocused: false, playback_rates: [1], playback_rate_changed: false,
-    retry_count: 1, earlier_errors: ['media_error_2']}]);
+    ...steady, smallest_window_width: 1000, smallest_window_height: 520, pixel_ratio_changed: true, retry_count: 1, earlier_errors: ['media_error_2']}]);
 });
 
 test('a clip skipped after a failed retry keeps both errors and claims nothing about play', () => {

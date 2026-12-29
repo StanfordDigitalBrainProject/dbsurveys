@@ -426,9 +426,12 @@ function watching(context) {
     document: Object.assign(new EventTarget(), {hidden: false, focused: true, hasFocus() {return this.focused;}})});
   const listeners = new EventTarget();
   for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent']) context.window[name] = listeners[name].bind(listeners);
+  Object.assign(context.window, {innerWidth: 1280, innerHeight: 800, devicePixelRatio: 2});
   return {video, at: ms => {now = ms;}, fire: name => video.dispatchEvent(new Event(name)),
     hide(hidden) {context.document.hidden = hidden; context.document.dispatchEvent(new Event('visibilitychange'));},
     blur: () => listeners.dispatchEvent(new Event('blur')),
+    resize(innerWidth, innerHeight, devicePixelRatio = 2) {
+      Object.assign(context.window, {innerWidth, innerHeight, devicePixelRatio}); listeners.dispatchEvent(new Event('resize'));},
     speed(rate) {video.playbackRate = rate; video.dispatchEvent(new Event('ratechange'));}};
 }
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -484,7 +487,7 @@ test('a video row records hidden time, speed, sound and the error before a succe
   clip.click('.play');clip.fire('playing');
   clip.at(100);clip.hide(true);clip.video.currentTime=.25;clip.at(350);clip.hide(false);
   clip.speed(2);clip.video.muted=true;clip.fire('volumechange');clip.blur();
-  clip.fire('ended');clip.at(900);clip.hide(true);clip.at(1500);
+  clip.fire('ended');clip.resize(1000,900,2.5);clip.resize(1280,520);clip.at(900);clip.hide(true);clip.at(1500);
   clip.video.error={code:3};clip.fire('error');clip.click('.skip');
   const [row]=clip.results;
   assert.deepEqual({hidden_ms:row.hidden_ms,hidden_count:row.hidden_count,hidden_clip_seconds:row.hidden_clip_seconds,window_unfocused:row.window_unfocused,
@@ -493,13 +496,16 @@ test('a video row records hidden time, speed, sound and the error before a succe
   {hidden_ms:250,hidden_count:1,hidden_clip_seconds:.25,window_unfocused:true,playback_rates:[1,2],playback_rate_changed:true,muted_at_start:false,
     volume_at_start:.5,sound_changed:true,retry_count:1,earlier_errors:['media_error_2']});
   assert.equal(row.media_error,'media_error_3');assert.equal(row.played_through,true);
+  assert.deepEqual([row.window_width_at_start,row.window_height_at_start,row.smallest_window_width,row.smallest_window_height,
+    row.pixel_ratio_at_start,row.pixel_ratio_changed],[1280,800,1000,520,2,true],'size is followed while the questions are open');
 });
 
 test('a video that is never played claims nothing about how it was watched', () => {
   const clip=openVideo();
   clip.video.error={code:4};clip.fire('error');clip.click('.skip');
   const [row]=clip.results;
-  for(const field of ['hidden_ms','hidden_count','hidden_clip_seconds','window_unfocused','playback_rates','playback_rate_changed','muted_at_start','volume_at_start','sound_changed'])
+  for(const field of ['hidden_ms','hidden_count','hidden_clip_seconds','window_unfocused','playback_rates','playback_rate_changed','muted_at_start','volume_at_start','sound_changed',
+    'window_width_at_start','window_height_at_start','smallest_window_width','smallest_window_height','pixel_ratio_at_start','pixel_ratio_changed'])
     assert.equal(row[field],null,field);
   assert.equal(row.retry_count,0);assert.deepEqual(row.earlier_errors,[]);
 });

@@ -152,6 +152,9 @@ def viewing(row, sound=False):
                playback_rate_changed=boolean(row.get('playback_rate_changed')),
                retry_count=number(row.get('retry_count')), earlier_errors=decode(row.get('earlier_errors')),
                interruptions=flags)
+    out.update({name: number(row.get(name)) for name in (
+        'window_width_at_start', 'window_height_at_start', 'smallest_window_width', 'smallest_window_height',
+        'pixel_ratio_at_start')}, pixel_ratio_changed=boolean(row.get('pixel_ratio_changed')))
     if sound:
         out.update(muted_at_start=boolean(row.get('muted_at_start')), volume_at_start=number(row.get('volume_at_start')),
                    sound_changed=boolean(row.get('sound_changed')))

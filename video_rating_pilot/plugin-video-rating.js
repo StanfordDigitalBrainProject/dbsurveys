@@ -79,7 +79,7 @@ var jsPsychVideoRating = (function (jspsych) {
       }
       function finish() {
         if (phase === 'finished') return;
-        stopClock();phase = 'finished'; viewing.stop(); video.pause(); document.removeEventListener('keydown', onKey);
+        stopClock();phase = 'finished'; viewing.end(); video.pause(); document.removeEventListener('keydown', onKey);
         jsPsych.finishTrial(Object.assign({notice_times:presses.notice.times, notice_rts_ms:presses.notice.rts,
           distracting_times:presses.distracting.times, distracting_rts_ms:presses.distracting.rts,
           annotation_frame_source:frameSource, presence:presence, distraction:ratings, boxes:boxes,

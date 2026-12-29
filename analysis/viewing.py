@@ -7,7 +7,9 @@ uninterrupted viewing.
 from .loader import INTERRUPTIONS
 
 COLUMNS = ('hidden_ms', 'hidden_count', 'hidden_clip_seconds', 'window_unfocused', 'playback_rates',
-           'playback_rate_changed', 'retry_count', 'earlier_errors', 'interruptions')
+           'playback_rate_changed', 'retry_count', 'earlier_errors', 'interruptions',
+           'window_width_at_start', 'window_height_at_start', 'smallest_window_width', 'smallest_window_height',
+           'pixel_ratio_at_start', 'pixel_ratio_changed')
 SOUND_COLUMNS = ('muted_at_start', 'volume_at_start', 'sound_changed')
 
 
@@ -33,6 +35,14 @@ def viewing_summary(rows):
                 if len(known) < len(included) else ''),
              f'The browser window lacked focus at some point in {sum(r["window_unfocused"] is True for r in known)} '
              'viewings; that alone is not counted as an interruption.']
+    sized = [r for r in known if r['window_width_at_start'] is not None]
+    if sized:
+        smaller = sum(r['smallest_window_width'] < r['window_width_at_start']
+                      or r['smallest_window_height'] < r['window_height_at_start'] for r in sized)
+        lines.append(f'The browser window was smaller than at the start of the clip in {smaller} of {len(sized)} viewings, '
+                     f'and the display scale (zoom) changed in {sum(r["pixel_ratio_changed"] is True for r in sized)}, before the answer '
+                     'was complete. Part of the picture or the buttons may then have been off the screen. Neither is counted '
+                     'as an interruption.')
     if 'muted_at_start' in known[0]:
         lines.append(f'The player was muted or at zero volume at the start of '
                      f'{sum(r["muted_at_start"] is True or r["volume_at_start"] == 0 for r in known)} viewings, and its '

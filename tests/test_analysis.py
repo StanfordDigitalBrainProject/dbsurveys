@@ -216,7 +216,8 @@ class AnalysisTests(AnalysisCase):
 class ViewingTests(AnalysisCase):
     seen = dict(hidden_ms=0, hidden_count=0, hidden_clip_seconds=0, window_unfocused=False, playback_rates=[1],
                 playback_rate_changed=False, muted_at_start=False, volume_at_start=1, sound_changed=False,
-                retry_count=0, earlier_errors=[])
+                retry_count=0, earlier_errors=[], window_width_at_start=1280, window_height_at_start=800,
+                smallest_window_width=1280, smallest_window_height=800, pixel_ratio_at_start=2, pixel_ratio_changed=False)
 
     def score(self, rows, name):
         records = [session(f'person-{i}', rows=[r]) for i, r in enumerate(rows)]
@@ -230,7 +231,7 @@ class ViewingTests(AnalysisCase):
 
     def test_interrupted_answers_leave_only_the_labelled_comparison(self):
         no = dict(captions=False, other_text=False, logos=False, scene_text=False)
-        changes = [dict(muted_at_start=True), dict(presence=no, distraction={}, boxes=[], hidden_ms=5, hidden_count=1),
+        changes = [dict(muted_at_start=True, smallest_window_height=500, pixel_ratio_changed=True), dict(presence=no, distraction={}, boxes=[], hidden_ms=5, hidden_count=1),
                    dict(presence=no, distraction={}, boxes=[], retry_count=1, earlier_errors=['media_error_2'])]
         new = self.score([trial(**{**self.seen, **c}) for c in changes], 'new')
         old = self.score([trial(**{k: v for k, v in c.items() if k not in self.seen}) for c in changes], 'old')
@@ -241,6 +242,9 @@ class ViewingTests(AnalysisCase):
         self.assertIn('caption_present,False,1,1,0,0,0,1,0,0,', new['scores.csv'], 'all three answers say No')
         self.assertIn('2 of 3 included answers', new['report.md'])
         self.assertIn('muted or at zero volume at the start of 1 viewings', new['report.md'])
+        self.assertIn('smaller than at the start of the clip in 1 of 3 viewings, and the display scale (zoom) changed in 1', new['report.md'])
+        audit = [r for r in csv.DictReader(new['answers.csv'].splitlines()) if r['smallest_window_height'] == '500.0']
+        self.assertEqual([(r['pixel_ratio_changed'], r['interruptions']) for r in audit], [('True', '[]')])
         self.assertEqual(old['scores_uninterrupted.csv'].strip(), 'label')
         self.assertIn('interruptions are unknown and no comparison is made', old['report.md'])
 

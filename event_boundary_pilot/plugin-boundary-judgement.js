@@ -38,7 +38,7 @@ var jsPsychBoundaryJudgement = (function (jspsych) {
       function setAnswers(open){display.querySelectorAll('.answer').forEach(function(b){b.disabled=!open;});}
       function finish(response,via){
         if(phase==='finished') return;
-        phase='finished';stopClock();viewing.stop();video.pause();document.removeEventListener('keydown',onKey);
+        phase='finished';stopClock();viewing.end();video.pause();document.removeEventListener('keydown',onKey);
         if(stallStarted!==null) stallMs+=performance.now()-stallStarted;
         jsPsych.finishTrial(Object.assign({response:response, response_method:via,
           rt:response && answerOpened!==null ? Math.round(performance.now()-answerOpened) : null,
