@@ -245,6 +245,13 @@ class ViewingTests(AnalysisCase):
         self.assertEqual([(r['pixel_ratio_changed'], r['interruptions']) for r in audit], [('True', '[]')])
         self.assertIn('interruptions are unknown', old['report.md'])
 
+    def test_report_without_included_answers_does_not_blame_the_export(self):
+        files = self.score([trial(**self.seen, ended_early=True, early_end_reason='video_timeout_limit')], 'ended')
+        audit = list(csv.DictReader(files['answers.csv'].splitlines()))
+        self.assertEqual([(r['included'], r['interruptions']) for r in audit], [('False', '[]')])
+        self.assertIn('No answers were included', files['report.md'])
+        self.assertNotIn('older than that record', files['report.md'])
+
 
 class EdgeCaseTests(AnalysisCase):
     def test_every_timeout_phase_is_excluded(self):

@@ -16,6 +16,8 @@ SOUND_COLUMNS = ('muted_at_start', 'volume_at_start', 'sound_changed')
 def viewing_summary(rows):
     """Report sentences about the included answers' viewings."""
     included = [r for r in rows if r['included']]
+    if not included:
+        return ['No answers were included, so there are no viewings to describe.']
     known = [r for r in included if r['interruptions'] is not None]
     if not known:
         return ['No included answer records how its clip was watched (the export is older than that record), '
