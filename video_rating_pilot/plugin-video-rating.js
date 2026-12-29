@@ -49,7 +49,7 @@ var jsPsychVideoRating = (function (jspsych) {
         '<div class="error" hidden><p>Playback failed. You may retry or continue; missing ratings stay unknown.</p>' +
         '<button class="retry">Retry video</button><button class="skip">Continue without rating</button></div></div></div></section>';
       var q = function (s) {return display.querySelector(s);};
-      var video = q('video'), drawing = q('.drawing');
+      var video = q('video'), drawing = q('.drawing'), viewing = videoRatingPilotViewing(video);
       q('h2').textContent = trial.heading;
       q('.watch-prompt').textContent = trial.prompt;
       // The status line stays hidden before playback so the Play screen fits the shortest window.
@@ -79,21 +79,21 @@ var jsPsychVideoRating = (function (jspsych) {
       }
       function finish() {
         if (phase === 'finished') return;
-        stopClock();phase = 'finished'; video.pause(); document.removeEventListener('keydown', onKey);
-        jsPsych.finishTrial({notice_times:presses.notice.times, notice_rts_ms:presses.notice.rts,
+        stopClock();phase = 'finished'; viewing.stop(); video.pause(); document.removeEventListener('keydown', onKey);
+        jsPsych.finishTrial(Object.assign({notice_times:presses.notice.times, notice_rts_ms:presses.notice.rts,
           distracting_times:presses.distracting.times, distracting_rts_ms:presses.distracting.rts,
           annotation_frame_source:frameSource, presence:presence, distraction:ratings, boxes:boxes,
           presence_rt_ms:presenceRT, annotation_rt_ms:annotationStarted === null ? null : performance.now()-annotationStarted,
           rt:performance.now()-started, playback_start_rt_ms:playbackStarted === null ? null : playbackStarted-started,
           video_duration:Number.isFinite(video.duration) ? video.duration : null,
           video_width:video.videoWidth, video_height:video.videoHeight,
-          video_timeout_step:timedOutStep, played_through:playedThrough, media_error:mediaError});
+          video_timeout_step:timedOutStep, played_through:playedThrough, media_error:mediaError}, viewing.data()));
       }
       function playbackError() {
         if (phase === 'finished') return;
         mediaError = mediaError || (video.error ? 'media_error_'+video.error.code : 'playback_failed');
         stopClock();q('.step-countdown').textContent='Timer paused — media error';
-        phase = 'error'; video.pause();
+        phase = 'error'; viewing.stop(); video.pause();
         ['.play','.key-reminder','.presence','.annotation','.drawing'].forEach(function (s) {q(s).hidden=true;});
         q('.error').hidden=false; status('Playback problem. Retry or continue without rating.');
       }
@@ -124,11 +124,14 @@ var jsPsychVideoRating = (function (jspsych) {
       ['waiting','seeking','loadstart'].forEach(function(event){
         video.addEventListener(event,function(){if(stepClock)stepClock.pause();if(phase==='ready')q('.play').disabled=true;});
       });
-      video.addEventListener('playing', function () {if(playbackStarted===null) playbackStarted=performance.now();});
+      video.addEventListener('playing', function () {
+        if(playbackStarted===null) playbackStarted=performance.now();
+        if(phase==='watch') viewing.start();
+      });
       video.addEventListener('error', playbackError);
       video.addEventListener('ended', function () {
         if(phase!=='watch') return;
-        playedThrough=true; phase='presence'; presenceStarted=performance.now(); q('.key-reminder').hidden=true;
+        viewing.stop(); playedThrough=true; phase='presence'; presenceStarted=performance.now(); q('.key-reminder').hidden=true;
         q('.presence').hidden=false; startClock('presence',videoRatingPilotLimits.questions);stepClock.resume(); status('Answer Yes or No for each question.'); q('.status').focus();
       });
       function sizePicture() {
@@ -223,7 +226,7 @@ var jsPsychVideoRating = (function (jspsych) {
         questions.forEach(function(c){presence[c.id]=null;}); categories.forEach(function(c){ratings[c.id]=null;}); boxes=[]; finish();
       };
       q('.retry').onclick=function(){
-        stopClock();phase='ready'; mediaError=null;timedOutStep=null; playedThrough=false; playbackStarted=null; presenceStarted=null;
+        viewing.retry(mediaError);stopClock();phase='ready'; mediaError=null;timedOutStep=null; playedThrough=false; playbackStarted=null; presenceStarted=null;
         presenceRT=null; annotationStarted=null; frameSource=null; presence={};
         presses={notice:{times:[], rts:[]}, distracting:{times:[], rts:[]}}; q('.key-reminder').hidden=false; ratings={}; boxes=[]; active=[]; current=0; anchor=null; draft=null;
         q('.presence').reset(); q('.annotation').reset(); q('.error').hidden=true; q('.play').hidden=false;

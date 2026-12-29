@@ -167,7 +167,7 @@ async function runVideoRatingTimeoutBrowserTests() {
       const nodes=timeline.flatMap(n=>n.timeline || [n]);
       const id=reason==='instructions'?'instructions':reason;
       const node=nodes.find(n=>n.data?.trial_id===id);
-      const seed={type:jsPsychCallFunction,func:()=>{},data:{presence:{captions:true,other_text:true,logos:false,scene_text:false},notice_times:[1],distracting_times:[],practice_correct:false}};
+      const seed={type:jsPsychCallFunction,func:()=>{},data:{trial_id:'video_rating',presence:{captions:true,other_text:true,logos:false,scene_text:false},notice_times:[1],distracting_times:[],practice_correct:false}};
       jsPsych.run(reason==='practice_feedback'?[seed,node]:[node]);display=jsPsych.getDisplayElement();
       await until(()=>q('.screen-warning'));
       if(reason==='instructions') {
@@ -191,9 +191,8 @@ async function runVideoRatingTimeoutBrowserTests() {
     const ended=uploads.at(-1),videos=ended.filter(d=>d.trial_id==='video_rating');
     assert(videos.length===3 && !ended.some(d=>d.trial_id==='practice_feedback') && videos.every(d=>d.video_timeout_step==='ready') && ended.at(-1).timed_out_video_count===3,'three strikes across practice and test end the session');
     assert(ended.at(-1).early_end_reason==='video_timeout_limit' && completions===0,'three strikes never invoke the deployment completion callback');
-    const normal=fresh().find(n=>n.data?.trial_id==='end');jsPsych.run([normal]);display=jsPsych.getDisplayElement();
-    await until(()=>q('.screen-warning'));await advance(61000);await until(()=>completions===1);
-    assert(jsPsych.data.get().last(1).values()[0].auto_submitted===true,'Finish submits automatically after 60 seconds');
+    const normal=fresh().find(n=>n.data?.trial_id==='end');jsPsych.run([normal]);await until(()=>completions===1);
+    assert(jsPsych.data.get().last(1).values()[0].trial_id==='end','the study ends by itself, with its end row recorded and no button to press');
     window.dataSync=originalSync;
     return {assertions};
   } finally {Date.now=originalNow;Object.assign(videoRatingPilotLimits,originalLimits);}
@@ -207,7 +206,7 @@ async function runVideoRatingFeedbackBrowserTests() {
     jsPsych=initJsPsych();
     const feedback=videoRatingPilotTimeline(pool,lists,new URLSearchParams()).flatMap(n=>n.timeline||[n]).filter(n=>n.data?.trial_id==='practice_feedback')[i];
     const clip=pool.clips.find(c=>c.clip_id===pool.practice_ids[i]);
-    const data={presence:{...clip.expected_presence,logos:!clip.expected_presence.logos},practice_correct:false,notice_times:[1.23,2.5],distracting_times:[.5]};
+    const data={trial_id:'video_rating',presence:{...clip.expected_presence,logos:!clip.expected_presence.logos},practice_correct:false,notice_times:[1.23,2.5],distracting_times:[.5]};
     jsPsych.run([{type:jsPsychCallFunction,func:()=>{},data},feedback]);
     await new Promise(r=>setTimeout(r,50));
     const cards=[...document.querySelectorAll('.feedback-answers article')];

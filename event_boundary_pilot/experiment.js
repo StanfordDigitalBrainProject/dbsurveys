@@ -48,11 +48,10 @@ function eventBoundaryTimedScreen(node,session,seconds,reason) {
       warning.setAttribute('role','status');section.appendChild(warning);
       clock=eventBoundaryTimer(seconds,function(left){
         warning.hidden=left>eventBoundaryLimits.warning;
-        warning.textContent=left+' s left — '+(reason==='finish'?'responses submit automatically.':'continue or the study will end.');
+        warning.textContent=left+' s left — continue or the study will end.';
       },function(){
         observer.disconnect();
-        if(reason==='finish') jsPsych.finishTrial({auto_submitted:true});
-        else if(reason==='consent') display.innerHTML=eventBoundaryInactivityHTML;
+        if(reason==='consent') display.innerHTML=eventBoundaryInactivityHTML;
         else session.end(display,reason+'_timeout',{timed_out_screen:node.data.trial_id,
           instruction_page:section.dataset.instructionPage ? Number(section.dataset.instructionPage) : null});
       });clock.resume();
@@ -90,6 +89,7 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
   function url(clip){return study.mediaURL(clip.video_url,base);}
   var sequence=practice.concat(list).map(url);
   function screen(node,seconds,reason){return eventBoundaryTimedScreen(node,session,seconds,reason);}
+  function save(){return {type:jsPsychCallFunction,data:{trial_id:'save'},func:function(){if(typeof window.dataSync==='function')window.dataSync();}};}
   function idleGate(){return {timeline:[{type:jsPsychEventBoundaryIdleEnd,end:function(display){session.end(display,'clip_timeout_limit');}}],conditional_function:session.ended};}
   jsPsych.data.addProperties({exp_id:'event_boundary_pilot', PROLIFIC_PID:pid,
     STUDY_ID:params.get('STUDY_ID'), SESSION_ID:params.get('SESSION_ID'),
@@ -99,6 +99,7 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
   var scores={practice:[],attention:[]};
 
   timeline.push(screen({type:jsPsychEventBoundaryConsent,data:{trial_id:'consent'}},eventBoundaryLimits.consent,'consent'));
+  timeline.push(save());
   timeline.push(screen({type:jsPsychInstructions, show_clickable_nav:true, data:{trial_id:'instructions'}, pages:[
     '<section class="event-boundary"><h1>Event boundaries in short videos</h1>'+
     '<p>You will watch short video clips, each about '+Math.round(manifest.context_seconds*2)+' seconds long. After each one, you will say whether an <strong>event boundary</strong> happened in it.</p>'+
@@ -115,6 +116,7 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
     '<p>Ask yourself: in this clip, did one natural and meaningful unit of activity end and another begin?</p><p>The next pages show two short examples.</p></section>'
   ].map(function(page,index){return page.replace('<section ','<section data-instruction-page="'+(index+1)+'" ');})},eventBoundaryLimits.screen,'instructions'));
   manifest.examples.forEach(function(clip,index){
+    var watched={played_fully:false,media_error:null};
     timeline.push(screen({type:jsPsychHtmlButtonResponse,choices:['Continue'],data:{trial_id:'example',example_id:clip.trial_id},
       stimulus:'<section class="event-boundary example"><h2>Example '+(index+1)+': '+(clip.expected_response==='boundary'?'an event boundary':'no event boundary')+'</h2>'+
         '<div class="frame"><video playsinline muted preload="auto" src="'+esc(url(clip))+'"></video></div>'+
@@ -124,10 +126,12 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
         var next=display.querySelector('.jspsych-html-button-response-button button');
         next.disabled=true;
         function open(){next.disabled=false;again.hidden=false;}
-        video.addEventListener('ended',open);video.addEventListener('error',open);
+        video.addEventListener('ended',function(){watched.played_fully=true;open();});
+        video.addEventListener('error',function(){watched.media_error=video.error ? 'media_error_'+video.error.code : 'playback_failed';open();});
         again.onclick=function(){video.currentTime=0;video.play().catch(open);};
         video.play().catch(function(){video.controls=true;open();});
-      }},eventBoundaryLimits.screen,'example'));
+      },
+      on_finish:function(data){Object.assign(data,watched);}},eventBoundaryLimits.screen,'example'));
   });
   timeline.push(screen({type:jsPsychHtmlButtonResponse,choices:['Start practice'],data:{trial_id:'how_to_answer'},
     stimulus:'<section class="event-boundary"><h2>How to answer</h2>'+
@@ -160,10 +164,10 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
       }};
   }
   practice.forEach(function(clip,index){
-    timeline.push(clipTrial(clip,'practice',index,practice.length));timeline.push(idleGate());
+    timeline.push(clipTrial(clip,'practice',index,practice.length));timeline.push(idleGate());timeline.push(save());
     timeline.push({timeline:[screen({type:jsPsychHtmlButtonResponse,choices:['Continue'],data:{trial_id:'practice_feedback'},stimulus:function(){
       // Neutral feedback: the participant's answer beside ours, never a verdict.
-      var last=jsPsych.data.get().last(1).values()[0], yours;
+      var last=jsPsych.data.get().filter({trial_id:'boundary_judgement'}).last(1).values()[0], yours;
       if(last.media_error) yours='<p>The clip could not play, so no answer was recorded.</p>';
       else if(last.response===null) yours='<p>No answer was recorded in time.</p>';
       else yours='<p>You answered: <strong>'+answerLabel[last.response]+'</strong>.</p>';
@@ -179,15 +183,16 @@ function eventBoundaryPilotTimeline(manifest, bundle, params, manifestURL) {
     if(index===half && index>0) timeline.push(screen({type:jsPsychHtmlButtonResponse,choices:['Continue'],data:{trial_id:'break'},
       stimulus:'<section class="event-boundary"><h2>Halfway there</h2><p>Take a short break if you like, then continue. '+(list.length-half)+' clips remain.</p></section>'},eventBoundaryLimits.screen,'break'));
     timeline.push(clipTrial(clip,'main',index,list.length));timeline.push(idleGate());
-    timeline.push({type:jsPsychCallFunction,data:{trial_id:'save'},func:function(){if(typeof window.dataSync==='function')window.dataSync();}});
+    timeline.push(save());
   });
   function count(values,value){return values.filter(function(v){return v===value;}).length;}
-  timeline.push(screen({type:jsPsychHtmlButtonResponse,choices:['Finish'],data:{trial_id:'end'},
-    stimulus:'<section class="event-boundary"><h2>Thank you</h2><p>You have watched all the clips, and '+bonusText+'.</p><p>Click Finish to submit your responses, then follow the page’s instructions.</p></section>',
+  // The study ends by itself after the last clip and its save: the host then says
+  // it is complete, saves and returns the person.
+  timeline.push({type:jsPsychCallFunction,data:{trial_id:'end'},func:function(){},
     on_finish:function(data){
       Object.assign(data,{practice_total:scores.practice.length,practice_matching_count:count(scores.practice,true),
         attention_total:scores.attention.length,attention_matching_count:count(scores.attention,true)});
-    }},eventBoundaryLimits.finish,'finish'));
+    }});
   return timeline;
 }
 

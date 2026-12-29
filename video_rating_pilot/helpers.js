@@ -27,7 +27,7 @@ var videoRatingPilot = {
 // All inactivity policy values are seconds, except the video count.
 var videoRatingPilotLimits = {
   play:30, questions:60, annotation:60, consent:600, screen:120,
-  finish:60, warning:30, timedOutVideos:3
+  warning:30, timedOutVideos:3
 };
 
 // Use elapsed time rather than interval counts: background tabs can throttle ticks.
@@ -49,5 +49,48 @@ function videoRatingPilotTimer(seconds, render, expire) {
     resume:function(){if(!stopped && since===null){since=Date.now();tick();}},
     pause:function(){if(!stopped){tick();since=null;}},
     stop:stop
+  };
+}
+
+/* Records how a clip was watched, to be saved with its answer. It only listens:
+   nothing the participant sees or can do depends on it. Conditions of play stay
+   null for a clip that never started; they add up over retries. */
+function videoRatingPilotViewing(video) {
+  var record={hidden_ms:null,hidden_count:null,window_unfocused:null,playback_rates:null,playback_rate_changed:null,
+    muted_at_start:null,volume_at_start:null,sound_changed:null};
+  var errors=[], playing=false, hiddenSince=null;
+  function visibility(){
+    if(document.hidden && hiddenSince===null){hiddenSince=performance.now();record.hidden_count++;}
+    else if(!document.hidden) closeHidden();
+  }
+  function closeHidden(){if(hiddenSince!==null)record.hidden_ms+=performance.now()-hiddenSince;hiddenSince=null;}
+  function blur(){record.window_unfocused=true;}
+  function rate(){
+    var value=video.playbackRate, rates=record.playback_rates;
+    if(rates[rates.length-1]!==value) rates.push(value);
+    if(value!==1) record.playback_rate_changed=true;
+  }
+  function sound(){if(video.muted!==record.muted_at_start || video.volume!==record.volume_at_start)record.sound_changed=true;}
+  return {
+    start:function(){
+      if(playing) return;
+      playing=true;
+      if(record.hidden_ms===null) Object.assign(record,{hidden_ms:0,hidden_count:0,window_unfocused:false,playback_rates:[],playback_rate_changed:false,
+        muted_at_start:video.muted,volume_at_start:video.volume,sound_changed:false});
+      document.addEventListener('visibilitychange',visibility);window.addEventListener('blur',blur);
+      video.addEventListener('ratechange',rate);video.addEventListener('volumechange',sound);
+      visibility();rate();sound();if(!document.hasFocus()) blur();
+    },
+    stop:function(){
+      if(!playing) return;
+      playing=false;closeHidden();
+      document.removeEventListener('visibilitychange',visibility);window.removeEventListener('blur',blur);
+      video.removeEventListener('ratechange',rate);video.removeEventListener('volumechange',sound);
+    },
+    retry:function(error){errors.push(error);},
+    data:function(){
+      return Object.assign({},record,{hidden_ms:record.hidden_ms===null ? null : Math.round(record.hidden_ms),
+        retry_count:errors.length,earlier_errors:errors});
+    }
   };
 }

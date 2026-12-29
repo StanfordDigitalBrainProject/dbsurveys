@@ -50,11 +50,10 @@ function videoRatingPilotTimedScreen(node,session,seconds,reason) {
       warning.setAttribute('role','status');section.appendChild(warning);
       clock=videoRatingPilotTimer(seconds,function(left){
         warning.hidden=left>videoRatingPilotLimits.warning;
-        warning.textContent=left+' s left — '+(reason==='finish'?'responses submit automatically.':'continue or the study will end.');
+        warning.textContent=left+' s left — continue or the study will end.';
       },function(){
         observer.disconnect();
-        if(reason==='finish') jsPsych.finishTrial({auto_submitted:true});
-        else if(reason==='consent') display.innerHTML=videoRatingPilotInactivityHTML;
+        if(reason==='consent') display.innerHTML=videoRatingPilotInactivityHTML;
         else session.end(display,reason+'_timeout',{timed_out_screen:node.data.trial_id,
           instruction_page:section.dataset.instructionPage ? Number(section.dataset.instructionPage) : null});
       });clock.resume();
@@ -88,6 +87,8 @@ function videoRatingPilotTimeline(pool, bundle, params) {
   var base=videoRatingPool.mediaURL(pool.base_url,new URL(videoRatingPilotSettings.manifest,videoRatingPilotAssetBase));
   var esc=videoRatingPilot.escape, timeline=[], session=videoRatingPilotSession(jsPsych);
   function screen(node,seconds,reason){return videoRatingPilotTimedScreen(node,session,seconds,reason);}
+  function save(){return {type:jsPsychCallFunction,func:function(){if(typeof window.dataSync==='function')window.dataSync();}};}
+  function lastVideo(){return jsPsych.data.get().filter({trial_id:'video_rating'}).last(1).values()[0];}
   function idleGate(){return {timeline:[{type:jsPsychVideoRatingIdleEnd,end:function(display){session.end(display,'video_timeout_limit');}}],conditional_function:session.ended};}
   jsPsych.data.addProperties({exp_id:'video_rating_pilot', PROLIFIC_PID:pid,
     STUDY_ID:params.get('STUDY_ID'), SESSION_ID:params.get('SESSION_ID'),
@@ -106,6 +107,7 @@ function videoRatingPilotTimeline(pool, bundle, params) {
     return '<section class="video-rating-pilot definition"><h2>'+title+'</h2><div class="definition-body"><div>'+body+'</div>'+example(ids)+'</div></section>';
   }
   timeline.push(screen({type:jsPsychVideoRatingConsent,data:{trial_id:'consent'}},videoRatingPilotLimits.consent,'consent'));
+  timeline.push(save());
   timeline.push(screen({type:jsPsychInstructions, show_clickable_nav:true, data:{trial_id:'instructions'}, pages:[
     '<section class="video-rating-pilot"><h1>Video Rating Pilot</h1>'+
     '<p>You will watch '+selected.length+' short videos after '+practice.length+' practice videos. Allow about '+videoRatingPilotMinutes+' minutes.</p>'+
@@ -159,9 +161,9 @@ function videoRatingPilotTimeline(pool, bundle, params) {
   }
   function answer(value){return value===true?'Yes':value===false?'No':'—';}
   practice.forEach(function(clip,index){
-    timeline.push(trial(clip,'practice',index));timeline.push(idleGate());
+    timeline.push(trial(clip,'practice',index));timeline.push(idleGate());timeline.push(save());
     timeline.push({timeline:[screen({type:jsPsychHtmlButtonResponse, choices:['Continue'],data:{trial_id:'practice_feedback'},stimulus:function(){
-      var last=jsPsych.data.get().last(1).values()[0];
+      var last=lastVideo();
       if(last.media_error) return '<section class="video-rating-pilot"><h2>Practice feedback</h2><p>Playback failed, so this practice was not scored. The correct answers were:</p>'+
         '<ul>'+videoRatingPool.questions.map(function(c){return '<li><strong>'+videoRatingPilotQuestionLabels[c]+':</strong> '+esc(clip.feedback[c])+'</li>';}).join('')+'</ul></section>';
       return '<section class="video-rating-pilot practice-feedback"><h2>Practice feedback</h2><p>'+(last.practice_correct?'All four answers were correct.':'Some answers differ from ours. Read why before continuing.')+'</p>'+
@@ -171,13 +173,13 @@ function videoRatingPilotTimeline(pool, bundle, params) {
         }).join('')+'</div><p class="hint">'+
         pressFeedback(last.notice_times,'Space',clip.expected_presence.captions?'In the videos, press Space as soon as you notice captions or subtitles.':'This example has no captions, so Space was not needed.')+' '+
         (index===1?pressFeedback(last.distracting_times,'D','In the videos, press D whenever something is distracting or inappropriate.'):'')+'</p></section>';
-    }},videoRatingPilotLimits.screen,'practice_feedback')],conditional_function:function(){return !jsPsych.data.get().last(1).values()[0].video_timeout_step;}});
+    }},videoRatingPilotLimits.screen,'practice_feedback')],conditional_function:function(){return !lastVideo().video_timeout_step;}});
   });
   timeline.push(screen({type:jsPsychHtmlButtonResponse,choices:['Begin videos'],data:{trial_id:'test_intro'},
     stimulus:'<section class="video-rating-pilot"><h2>Practice complete</h2><p>The next '+selected.length+' videos use the same steps, without feedback. Please watch each one through.</p></section>'},videoRatingPilotLimits.screen,'test_intro'));
   selected.forEach(function(clip,index){
     timeline.push(trial(clip,'test',index));timeline.push(idleGate());
-    timeline.push({type:jsPsychCallFunction,func:function(){if(typeof window.dataSync==='function')window.dataSync();}});
+    timeline.push(save());
   });
   // Only clips that carry an attribution (the CC BY fixture) need a credits page.
   var credits=selected.concat(practice).filter(function(c){return c.attribution;});
@@ -187,8 +189,9 @@ function videoRatingPilotTimeline(pool, bundle, params) {
       return '<li><strong>'+esc(c.clip_id)+'</strong>: '+esc(c.attribution)+'</li>';
     }).join('')+'</ul></div></section>'},videoRatingPilotLimits.screen,'credits'));
   }
-  timeline.push(screen({type:jsPsychHtmlButtonResponse,choices:['Finish'],data:{trial_id:'end'},
-    stimulus:'<section class="video-rating-pilot"><h2>Thank you</h2><p>Click Finish to submit your responses, then follow the deployment page’s instructions.</p></section>'},videoRatingPilotLimits.finish,'finish'));
+  // The study ends by itself after the last clip and its save: the host then says
+  // it is complete, saves and returns the person.
+  timeline.push({type:jsPsychCallFunction,data:{trial_id:'end'},func:function(){}});
   return timeline;
 }
 
